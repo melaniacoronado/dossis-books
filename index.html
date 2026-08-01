@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dossis · Margen diario</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="grano" aria-hidden="true"></div>
+
+<header class="cabecera">
+  <div class="marca">
+    <h1>Dossis</h1>
+    <p>Margen diario</p>
+  </div>
+
+  <nav class="pestanas" id="pestanas">
+    <button class="pestana activa" data-vista="dia">Hoy</button>
+    <button class="pestana" data-vista="productos">Productos</button>
+    <button class="pestana" data-vista="catalogo">Catálogo</button>
+    <button class="pestana" data-vista="historico">Histórico</button>
+  </nav>
+
+  <div class="acciones">
+    <button class="btn btn-solido" id="btn-cargar">Cargar venta del día</button>
+    <input type="file" id="archivo" accept=".csv,text/csv" hidden>
+    <div class="menu-mas">
+      <button class="btn btn-icono" id="btn-mas" title="Más opciones" aria-label="Más opciones">···</button>
+      <div class="desplegable" id="desplegable" hidden>
+        <button data-accion="exportar">Exportar respaldo</button>
+        <button data-accion="importar">Importar respaldo</button>
+        <button data-accion="borrar" class="peligro">Borrar todo</button>
+      </div>
+    </div>
+    <input type="file" id="archivo-respaldo" accept=".json,application/json" hidden>
+  </div>
+</header>
+
+<!-- ─────────────────────────────  HOY  ───────────────────────────── -->
+<main class="vista activa" id="vista-dia">
+
+  <section class="vacio" id="vacio">
+    <div class="vacio-caja" id="zona-soltar">
+      <div class="vacio-glifo">☕</div>
+      <h2>Suelta aquí el reporte de Polotab</h2>
+      <p>El archivo <code>items_sales.csv</code> con las ventas por producto del día.
+         Se calcula el costo de cada bebida contra tu hoja de costeo y te digo cuánto ganaste.</p>
+      <button class="btn btn-solido" id="btn-cargar-2">Elegir archivo</button>
+      <p class="vacio-nota">Todo se queda en esta computadora. Nada se sube a internet.</p>
+    </div>
+  </section>
+
+  <div id="contenido-dia" hidden>
+
+    <section class="portada">
+      <div class="portada-fecha">
+        <span class="etiqueta">Utilidad bruta del</span>
+        <h2 id="fecha-larga">—</h2>
+      </div>
+      <div class="portada-cifra">
+        <div class="cifra-grande" id="utilidad-grande">$0</div>
+        <div class="cifra-margen">
+          <span id="margen-grande">0%</span>
+          <span class="etiqueta">de margen</span>
+        </div>
+      </div>
+      <div class="portada-pie" id="cobertura-pie"></div>
+    </section>
+
+    <section class="tira" id="tira">
+      <div class="tira-celda">
+        <span class="etiqueta">Venta</span>
+        <strong class="num" id="st-venta">$0</strong>
+        <small id="st-venta-pie">—</small>
+      </div>
+      <div class="tira-celda">
+        <span class="etiqueta">Costo de insumos</span>
+        <strong class="num" id="st-costo">$0</strong>
+        <small id="st-costo-pie">con IVA y comisión</small>
+      </div>
+      <div class="tira-celda">
+        <span class="etiqueta">Ticket promedio</span>
+        <strong class="num" id="st-ticket">$0</strong>
+        <small id="st-ticket-pie">—</small>
+      </div>
+      <div class="tira-celda">
+        <span class="etiqueta">Utilidad por ticket</span>
+        <strong class="num" id="st-uxt">$0</strong>
+        <small id="st-uxt-pie">—</small>
+      </div>
+    </section>
+
+    <section class="aviso" id="aviso-cobertura" hidden></section>
+
+    <div class="rejilla-dos">
+      <section class="bloque">
+        <h3 class="titulo-bloque">Dónde se gana <span class="sub">utilidad por categoría</span></h3>
+        <div class="barras" id="barras-categoria"></div>
+      </section>
+
+      <section class="bloque">
+        <h3 class="titulo-bloque">Los que más dejan <span class="sub">top 8 por utilidad</span></h3>
+        <ol class="ranking" id="ranking-productos"></ol>
+      </section>
+    </div>
+
+    <section class="bloque" id="bloque-hora">
+      <h3 class="titulo-bloque">Ritmo del día <span class="sub">utilidad por hora</span></h3>
+      <div class="columnas" id="columnas-hora"></div>
+    </section>
+
+  </div>
+</main>
+
+<!-- ──────────────────────────  PRODUCTOS  ────────────────────────── -->
+<main class="vista" id="vista-productos">
+  <section class="bloque">
+    <div class="cabecera-bloque">
+      <h3 class="titulo-bloque">Detalle por producto</h3>
+      <div class="filtros" id="filtros-menu"></div>
+    </div>
+    <div class="tabla-envoltura">
+      <table class="tabla" id="tabla-productos">
+        <thead>
+          <tr>
+            <th class="orden" data-col="nombre">Producto</th>
+            <th class="orden num" data-col="cantidad">Piezas</th>
+            <th class="orden num" data-col="venta">Venta</th>
+            <th class="orden num" data-col="costo">Costo</th>
+            <th class="orden num activa" data-col="utilidad">Utilidad</th>
+            <th class="orden num" data-col="margen">Margen</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<!-- ──────────────────────────  CATÁLOGO  ─────────────────────────── -->
+<main class="vista" id="vista-catalogo">
+
+  <section class="bloque destacado" id="bloque-pendientes">
+    <h3 class="titulo-bloque">Falta costear <span class="sub">estos productos no tienen costo y quedan fuera del margen</span></h3>
+    <div id="lista-pendientes"></div>
+  </section>
+
+  <section class="bloque">
+    <h3 class="titulo-bloque">Costos capturados a mano <span class="sub">pan, alimentos, reventa</span></h3>
+    <div id="lista-manuales"></div>
+  </section>
+
+  <section class="bloque">
+    <h3 class="titulo-bloque">Modificadores <span class="sub">lo que suma cada extra al costo</span></h3>
+    <div id="lista-modificadores"></div>
+  </section>
+
+  <section class="bloque">
+    <h3 class="titulo-bloque">Recetas del Excel <span class="sub">costo de insumos por bebida, sin IVA ni comisión</span></h3>
+    <p class="nota">
+      Los costos vienen de <em id="nombre-fuente">tu hoja de costeo</em>. Para actualizarlos, reemplaza el archivo en
+      <code>costos/</code> y corre <code>python3 tools/generar_catalogo.py</code>.
+      Los precios vienen del menú de <em id="vigencia-menu">—</em>; se editan en <code>data/menu.js</code>.
+      <b>Puedes corregir cualquier costo</b>: escribe encima de la columna <em>Insumos sin leche</em> y esa receta
+      usará tu número en todos los días. El campo vacío significa que está tomando el del Excel.
+    </p>
+    <div class="tabla-envoltura tabla-corta">
+      <table class="tabla" id="tabla-recetas">
+        <thead><tr><th>Bebida</th><th class="num">Insumos<br><small>sin leche</small></th><th class="num">Entera</th><th class="num">Light</th><th class="num">Almendra</th><th class="num">Avena</th><th>Leche</th><th class="num">Insumos<br><small>+ leche</small></th><th class="num">Comisión<br><small>2.5%</small></th><th class="num">Costo final<br><small>con IVA</small></th><th class="num">Precio<br><small>de lista</small></th><th class="num">Margen</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<!-- ──────────────────────────  HISTÓRICO  ────────────────────────── -->
+<main class="vista" id="vista-historico">
+  <section class="bloque">
+    <h3 class="titulo-bloque">Días cargados</h3>
+    <div class="columnas alto" id="columnas-historico"></div>
+    <div class="tabla-envoltura">
+      <table class="tabla" id="tabla-historico">
+        <thead><tr><th>Fecha</th><th class="num">Tickets</th><th class="num">Venta</th><th class="num">Costo</th><th class="num">Utilidad</th><th class="num">Margen</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div class="brindis" id="brindis" hidden></div>
+
+<script src="data/catalogo.js"></script>
+<script src="data/menu.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

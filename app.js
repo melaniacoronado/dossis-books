@@ -1,0 +1,998 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Dossis · Margen diario
+   Cruza el reporte de ventas de Polotab contra la hoja de costeo.
+   ═══════════════════════════════════════════════════════════════════ */
+
+const CAT = window.CATALOGO;
+const MENU = window.MENU;
+const IVA = CAT.iva;
+const COMISION = CAT.comision;
+
+/* ─────────────────────────── Utilidades ─────────────────────────── */
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+const normalizar = (s) => String(s ?? '')
+  .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+const pesos = (n, dec = 2) => new Intl.NumberFormat('es-MX', {
+  style: 'currency', currency: 'MXN', minimumFractionDigits: dec, maximumFractionDigits: dec,
+}).format(n || 0);
+
+const pct = (n, dec = 1) => `${((n || 0) * 100).toFixed(dec)}%`;
+
+const fechaLarga = (iso) => {
+  const [a, m, d] = iso.split('-').map(Number);
+  const t = new Intl.DateTimeFormat('es-MX', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  }).format(new Date(a, m - 1, d));
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+
+function brindis(texto) {
+  const el = $('#brindis');
+  el.textContent = texto;
+  el.hidden = false;
+  clearTimeout(brindis._t);
+  brindis._t = setTimeout(() => { el.hidden = true; }, 2800);
+}
+
+/* ─────────────────────────── Persistencia ─────────────────────────── */
+
+const LLAVE = 'dossis.margen.v1';
+
+const estado = {
+  dias: {},                  // 'AAAA-MM-DD' -> [[fechaISO, hora, folio, item, tam, mods, menu, cant, total], ...]
+  costosManuales: {},        // clave de producto -> costo de insumos
+  costosModificadores: {},   // nombre normalizado -> costo
+  jarabe: { 12: 8.80, 16: 12.61, 20: 16.13 },
+  costosReceta: {},          // nombre de receta -> insumos corregidos a mano (pisa al Excel)
+  lecheTabla: {},            // nombre de receta -> leche elegida en la tabla de Catálogo
+  diaActivo: null,
+  filtroMenu: 'todos',
+  orden: { col: 'utilidad', asc: false },
+};
+
+function guardar() {
+  try {
+    localStorage.setItem(LLAVE, JSON.stringify({
+      dias: estado.dias,
+      costosManuales: estado.costosManuales,
+      costosModificadores: estado.costosModificadores,
+      jarabe: estado.jarabe,
+      costosReceta: estado.costosReceta,
+      lecheTabla: estado.lecheTabla,
+    }));
+  } catch (e) {
+    brindis('No se pudo guardar. Exporta un respaldo desde el menú ···');
+  }
+}
+
+function cargar() {
+  try {
+    const g = JSON.parse(localStorage.getItem(LLAVE) || '{}');
+    Object.assign(estado, {
+      dias: g.dias || {},
+      costosManuales: g.costosManuales || {},
+      costosModificadores: g.costosModificadores || {},
+      jarabe: g.jarabe || estado.jarabe,
+      costosReceta: g.costosReceta || {},
+      lecheTabla: g.lecheTabla || {},
+    });
+  } catch (e) { /* arranca en limpio */ }
+
+  // El pan dulce ya viene costeado en el Excel: siembra los que falten.
+  for (const [nombre, d] of Object.entries(CAT.pan)) {
+    const k = normalizar(nombre);
+    if (!(k in estado.costosManuales)) estado.costosManuales[k] = d.costo;
+  }
+  for (const [k, v] of Object.entries(MODIFICADORES_BASE)) {
+    if (!(k in estado.costosModificadores)) estado.costosModificadores[k] = v;
+  }
+}
+
+/* ─────────────────────────── Lectura del CSV ─────────────────────────── */
+
+function leerCSV(texto) {
+  const filas = [];
+  let campo = '', fila = [], comillas = false;
+  const t = texto.replace(/^﻿/, '');
+
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (comillas) {
+      if (c === '"') { if (t[i + 1] === '"') { campo += '"'; i++; } else comillas = false; }
+      else campo += c;
+    } else if (c === '"') comillas = true;
+    else if (c === ',') { fila.push(campo); campo = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && t[i + 1] === '\n') i++;
+      fila.push(campo); filas.push(fila); campo = ''; fila = [];
+    } else campo += c;
+  }
+  if (campo !== '' || fila.length) { fila.push(campo); filas.push(fila); }
+  return filas.filter((f) => f.some((x) => x.trim() !== ''));
+}
+
+const COLUMNAS_POLOTAB = ['Fecha ISO', 'Hora', 'Folio', 'Nombre Item', 'Tamaño', 'Modificadores', 'Menu', 'Cantidad', 'Total'];
+
+function importarPolotab(texto) {
+  const filas = leerCSV(texto);
+  if (!filas.length) throw new Error('El archivo está vacío.');
+
+  const encabezado = filas[0].map((h) => h.trim());
+  const idx = {};
+  for (const col of COLUMNAS_POLOTAB) {
+    const i = encabezado.indexOf(col);
+    if (i === -1) throw new Error(`Al archivo le falta la columna "${col}". ¿Es el reporte de items de Polotab?`);
+    idx[col] = i;
+  }
+
+  const porDia = {};
+  for (const f of filas.slice(1)) {
+    const iso = (f[idx['Fecha ISO']] || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue;
+    (porDia[iso] ||= []).push([
+      iso,
+      f[idx['Hora']] || '',
+      f[idx['Folio']] || '',
+      f[idx['Nombre Item']] || '',
+      f[idx['Tamaño']] || '',
+      f[idx['Modificadores']] || '',
+      f[idx['Menu']] || '',
+      Number(f[idx['Cantidad']]) || 0,
+      Number(f[idx['Total']]) || 0,
+    ]);
+  }
+  if (!Object.keys(porDia).length) throw new Error('No encontré ninguna venta con fecha válida.');
+  return porDia;
+}
+
+/* ─────────────────────────── Mapeo POS → receta ─────────────────────────── */
+
+const MAPEO = {
+  'CAPPUCCINO': { base: 'CAPPUCCINO' },
+  'LATTE': { base: 'LATTE' },
+  'ESPRESSO': { base: 'ESPRESSO' },
+  'ESPRESSO AMERICANO': { base: 'ESPRESSO AMERICANO' },
+  'AMERICANO': { base: 'ESPRESSO AMERICANO' },
+  'FLAT WHITE': { base: 'FLAT WHITE' },
+  'MOCHA': { base: 'MOCHA' },
+  'WHITE MOCHA': { base: 'MOCHA' },
+  'MATCHA LATTE': { base: 'MATCHA LATTE' },
+  'SWEET MATCHA': { base: 'SWEET MATCHA' },
+  'DIRTY MATCHA': { base: 'DIRTY MATCHA' },
+  'CHAI LATTE': { base: 'CHAI LATTE' },
+  'DOSSIS LATTE': { base: 'DOSSIS LATTE' },
+  'COLD BREW': { base: 'COLD BREW' },
+  'COLD BREW TONIC': { base: 'COLD BREW TONIC' },
+  'ESPRESSO TONIC': { base: 'ESPRESSO TONIC' },
+  'ORANGE BREW': { base: 'ORANGE BREW' },
+  'BISCOFF CLOUD LATTE': { base: 'BISCOFF CLOUD LATTE' },
+  'BANANA CLOUD LATTE': { base: 'BANANA CLOUD LATTE' },
+  'STRAWBERRY CLOUD MATCHA': { base: 'STRAWBERRY CLOUD MATCHA' },
+  'VANILLA CLOUD MATCHA': { base: 'VANILLA CLOUD MATCHA' },
+  'BLUEBERRY CLOUD MATCHA': { base: 'BLUEBERRY CLOUD MATCHA' },
+  'PINK LEMONADE FIZZ': { base: 'PINK LEMONADE FIZZ' },
+  'LEMONADE FIZZ': { base: 'LEMONADE FIZZ' },
+  'STRAWBERRY FIZZ': { base: 'STRAWBERRY SODA' },
+  'BLUEBERRY FIZZ': { base: 'BLUEBERRY SODA' },
+  'TISANA FRUTAL': { base: 'TISANA FRUTAL' },
+  'CACAO PROTEIN SMOOTHIE': { base: 'CACAO PROTEIN SMOOTHIE' },
+  'STRAWBERRY COLLAGEN SMOOTHIE': { base: 'STRAWBERRY COLLAGEN SMOOTHIE' },
+  // Lattes de sabor: no tienen fila propia, son el latte base más un shot de jarabe.
+  'VANILLA LATTE': { base: 'LATTE', jarabe: 1 },
+  'CARAMEL LATTE': { base: 'LATTE', jarabe: 1 },
+  'SALTED CARAMEL LATTE': { base: 'LATTE', jarabe: 1 },
+  'HONEY LATTE': { base: 'LATTE', jarabe: 1 },
+  'SALTED HONEY LATTE': { base: 'LATTE', jarabe: 1 },
+  'CINNAMON LATTE': { base: 'LATTE', jarabe: 1 },
+  'LAVENDER LATTE': { base: 'LATTE', jarabe: 1 },
+  'PISTACHIO LATTE': { base: 'LATTE', jarabe: 1 },
+};
+
+const LECHES = [
+  [/LECHE ENTERA/, 'entera'],
+  [/LECHE LIGHT|DESLACTOSADA/, 'deslactosada'],
+  [/LECHE DE ALMENDRA/, 'almendras'],
+  [/LECHE DE AVENA|LECHE AVENA/, 'avena'],
+];
+const TIPOS_LECHE = ['entera', 'deslactosada', 'almendras', 'avena'];
+const ETIQUETA_LECHE = {
+  entera: 'Entera', deslactosada: 'Light', almendras: 'Almendra', avena: 'Avena',
+};
+// Con la que se costea cuando el ticket no dice cual.
+const LECHE_PREDETERMINADA = 'entera';
+
+const JARABES = /^(VAINILLA|CARAMELO|CARAMEL|AVELLANA|HAZELNUT|MIEL|HONEY|LAVANDA|PISTACHE|COCONUT|COCO SYRUP|CANELA|CINNAMON|CHOCOLATE|BISCOFF|MOCHA)$/;
+
+const MODIFICADORES_BASE = {
+  'COLD FOAM DE VAINILLA': 8.75,
+  'COLD FOAM': 8.75,
+  'DESCAFEINADO': 0,
+  'SHOT EXTRA': 9.24,
+};
+
+/** Modificadores que solo dirigen la receta, no cuestan aparte. */
+const SIN_COSTO_PROPIO = /^(FRIO|CALIENTE|PARA LLEVAR|AQUI|SIN AZUCAR|SIN HIELO|EXTRA HIELO|POCO HIELO)$/;
+
+function partirModificadores(txt) {
+  return String(txt || '').split(';').map((p) => p.trim()).filter(Boolean).map((p) => {
+    const m = p.match(/\((\d+)\)\s*$/);
+    return { texto: p.replace(/\s*\(\d+\)\s*$/, '').trim(), veces: m ? Number(m[1]) : 1 };
+  });
+}
+
+function tamanoEnOz(tam) {
+  const m = String(tam || '').match(/(\d{1,2})/);
+  return m ? Number(m[1]) : null;
+}
+
+function buscarReceta(base, oz, frio) {
+  let c = CAT.recetas.filter((r) => r.base === base && !r.variante);
+  if (!c.length) c = CAT.recetas.filter((r) => r.base === base);
+  if (!c.length) return null;
+
+  const porTemp = c.filter((r) => r.frio === frio);
+  const pool = porTemp.length ? porTemp : c;
+
+  if (oz) {
+    const exacta = pool.find((r) => r.oz === oz);
+    if (exacta) return { receta: exacta, exacta: true, mismaTemp: porTemp.length > 0 };
+    const conOz = pool.filter((r) => r.oz);
+    if (conOz.length) {
+      const cerca = conOz.reduce((a, b) => (Math.abs(b.oz - oz) < Math.abs(a.oz - oz) ? b : a));
+      return { receta: cerca, exacta: false, mismaTemp: porTemp.length > 0 };
+    }
+  }
+  return { receta: pool[0], exacta: !oz, mismaTemp: porTemp.length > 0 };
+}
+
+function costoJarabe(oz) {
+  return estado.jarabe[oz] ?? estado.jarabe[16];
+}
+
+/** Clave con la que se guarda el costo manual de un producto sin receta. */
+const claveManual = (nombre, tam) => normalizar(tam ? `${nombre} ${tam}` : nombre);
+
+const PALABRAS_VACIAS = new Set(['DE', 'CON', 'Y', 'O', 'LA', 'EL', 'LOS', 'LAS', 'PZS', 'PZ', 'ML', 'GR']);
+
+/** Precio de lista del menú. `tam` puede venir como '16oz', '16 oz' o vacío. */
+function precioMenu(nombre, tam) {
+  let k = normalizar(nombre);
+  k = MENU.alias[k] || k;
+
+  const comida = MENU.alimentos[k];
+  if (comida != null) return comida;
+
+  const porTam = MENU.bebidas[k];
+  if (!porTam) return null;
+  if (porTam.unico != null) return porTam.unico;
+
+  const oz = String(tam ?? '').match(/(\d{1,2})\s*OZ/i) || String(tam ?? '').match(/(\d{1,2})/);
+  return oz ? (porTam[oz[1]] ?? null) : null;
+}
+
+/** Busca en la hoja de pan el artículo que más se parece, para proponer su costo. */
+function sugerirCosto(nombre) {
+  const t = normalizar(nombre).split(' ').filter((p) => p.length > 2 && !PALABRAS_VACIAS.has(p));
+  if (!t.length) return null;
+
+  let mejor = null;
+  for (const [articulo, d] of Object.entries(CAT.pan)) {
+    const u = normalizar(articulo).split(' ').filter((p) => p.length > 2 && !PALABRAS_VACIAS.has(p));
+    const comunes = t.filter((p) => u.includes(p)).length;
+    if (!comunes) continue;
+    const puntaje = (2 * comunes) / (t.length + u.length);
+    if (!mejor || puntaje > mejor.puntaje) mejor = { articulo, costo: d.costo, puntaje };
+  }
+  return mejor && mejor.puntaje >= 0.5 ? mejor : null;
+}
+
+/* ─────────────────────────── Motor de costeo ─────────────────────────── */
+
+function costear(fila) {
+  const [, hora, folio, nombre, tam, modsTxt, menu, cantidad, total] = fila;
+  const mods = partirModificadores(modsTxt);
+  const oz = tamanoEnOz(tam);
+  const precioUnitario = cantidad ? total / cantidad : total;
+
+  const linea = {
+    hora, folio, nombre, tam, menu, cantidad, venta: total, precioUnitario,
+    modificadores: mods.map((m) => m.texto),
+    receta: null, insumos: 0, extras: [], notas: [], estado: 'ok', modsFaltantes: [],
+  };
+
+  // ¿Frío o caliente? Lo dicta el modificador; si no viene, manda el menú.
+  const nm = mods.map((m) => normalizar(m.texto));
+  const frio = nm.some((t) => t === 'FRIO') ? true
+    : nm.some((t) => t === 'CALIENTE') ? false
+      : /FIZZ|SMOOTHIE|COLD BREW|REFRIGERAD/i.test(menu);
+
+  const regla = MAPEO[normalizar(nombre)];
+
+  if (regla) {
+    const hit = buscarReceta(regla.base, oz, frio);
+    if (hit) {
+      linea.receta = hit.receta.nombre;
+      // Si corregiste el costo a mano, ese manda sobre el del Excel.
+      const propio = estado.costosReceta[hit.receta.nombre];
+      linea.insumos = propio ?? hit.receta.insumos;
+      if (propio != null) {
+        linea.corregido = true;
+        linea.notas.push(`Insumos corregidos a mano: ${pesos(propio)} en vez de ${pesos(hit.receta.insumos)}`);
+      }
+      if (!hit.exacta) linea.notas.push(`No hay receta de ${oz} oz; se usó la de ${hit.receta.oz} oz`);
+      if (!hit.mismaTemp) linea.notas.push(`No hay versión ${frio ? 'fría' : 'caliente'}; se usó la ${hit.receta.frio ? 'fría' : 'caliente'}`);
+
+      // La leche no viene en insumos: se suma aparte, la que diga el ticket.
+      const r = hit.receta;
+      if (Object.keys(r.leches).length) {
+        const hallada = LECHES.find(([re]) => nm.some((t) => re.test(t)));
+        let tipo = hallada && hallada[1];
+        if (!tipo) {
+          const otra = mods.find((m) => /LECHE/i.test(m.texto));
+          linea.notas.push(otra
+            ? `"${otra.texto}" no está en la hoja de costeo; se costeó con leche ${LECHE_PREDETERMINADA}`
+            : `El ticket no dice qué leche; se costeó con leche ${LECHE_PREDETERMINADA}`);
+          linea.estado = 'aprox';
+          tipo = LECHE_PREDETERMINADA;
+        }
+        const costo = r.leches[tipo];
+        linea.insumos += costo;
+        linea.extras.push({ nombre: `Leche ${ETIQUETA_LECHE[tipo].toLowerCase()}`, costo });
+      }
+
+      if (regla.jarabe) {
+        const c = costoJarabe(oz) * regla.jarabe;
+        linea.insumos += c;
+        linea.extras.push({ nombre: 'Jarabe de sabor', costo: c });
+      }
+    }
+  }
+
+  // Producto sin receta: costo capturado a mano.
+  if (linea.receta === null) {
+    const k = claveManual(nombre, tam);
+    const manual = estado.costosManuales[k] ?? estado.costosManuales[normalizar(nombre)];
+    if (manual != null) {
+      linea.insumos = manual;
+      linea.receta = 'Costo capturado a mano';
+    } else {
+      linea.estado = 'sin-costo';
+      linea.claveFaltante = k;
+    }
+  }
+
+  // Modificadores que suman costo (los de leche y temperatura ya se resolvieron).
+  for (const m of mods) {
+    const t = normalizar(m.texto);
+    if (SIN_COSTO_PROPIO.test(t) || LECHES.some(([re]) => re.test(t))) continue;
+
+    if (JARABES.test(t)) {
+      const c = costoJarabe(oz) * m.veces;
+      linea.insumos += c;
+      linea.extras.push({ nombre: m.texto, costo: c });
+      continue;
+    }
+    const c = estado.costosModificadores[t];
+    if (c == null) {
+      linea.notas.push(`El modificador "${m.texto}" no tiene costo definido`);
+      if (linea.estado === 'ok') linea.estado = 'aprox';
+      linea.modsFaltantes.push(t);
+    } else if (c) {
+      linea.insumos += c * m.veces;
+      linea.extras.push({ nombre: m.texto, costo: c * m.veces });
+    }
+  }
+
+  if (linea.estado === 'sin-costo') {
+    linea.costo = 0; linea.utilidad = 0; linea.margen = null;
+  } else {
+    // Igual que tu Excel: la comisión entra al costo bruto y luego todo lleva IVA.
+    const comisionUnitaria = precioUnitario * COMISION;
+    linea.comision = comisionUnitaria * cantidad;
+    linea.costo = (linea.insumos + comisionUnitaria) * (1 + IVA) * cantidad;
+    linea.utilidad = linea.venta - linea.costo;
+    linea.margen = linea.venta ? linea.utilidad / linea.venta : null;
+  }
+  return linea;
+}
+
+/* ─────────────────────────── Agregación ─────────────────────────── */
+
+function analizar(iso) {
+  const lineas = (estado.dias[iso] || []).map(costear);
+  const costeadas = lineas.filter((l) => l.estado !== 'sin-costo');
+
+  const venta = lineas.reduce((s, l) => s + l.venta, 0);
+  const ventaCosteada = costeadas.reduce((s, l) => s + l.venta, 0);
+  const costo = costeadas.reduce((s, l) => s + l.costo, 0);
+  const utilidad = ventaCosteada - costo;
+
+  const agrupar = (clave, etiqueta) => {
+    const m = new Map();
+    for (const l of lineas) {
+      const k = clave(l);
+      if (k == null) continue;
+      const e = m.get(k) || { clave: k, etiqueta: etiqueta ? etiqueta(l) : k, cantidad: 0, venta: 0, costo: 0, utilidad: 0, sinCosto: 0 };
+      e.cantidad += l.cantidad; e.venta += l.venta;
+      if (l.estado === 'sin-costo') e.sinCosto += l.venta;
+      else { e.costo += l.costo; e.utilidad += l.utilidad; }
+      m.set(k, e);
+    }
+    return [...m.values()].map((e) => ({ ...e, margen: e.venta - e.sinCosto ? e.utilidad / (e.venta - e.sinCosto) : null }));
+  };
+
+  const pendientes = new Map();
+  for (const l of lineas) {
+    if (l.estado !== 'sin-costo') continue;
+    const e = pendientes.get(l.claveFaltante) || { clave: l.claveFaltante, nombre: l.nombre, tam: l.tam, menu: l.menu, cantidad: 0, venta: 0, precio: l.precioUnitario };
+    e.cantidad += l.cantidad; e.venta += l.venta;
+    pendientes.set(l.claveFaltante, e);
+  }
+
+  const modsFaltantes = new Set();
+  for (const l of lineas) l.modsFaltantes.forEach((m) => modsFaltantes.add(m));
+
+  const porHora = new Map();
+  for (const l of lineas) {
+    const h = (l.hora.match(/^(\d{1,2}):/) || [])[1];
+    if (!h) continue;
+    const pm = /p\.?\s?m/i.test(l.hora);
+    let hh = Number(h) % 12; if (pm) hh += 12;
+    const e = porHora.get(hh) || { hora: hh, venta: 0, utilidad: 0 };
+    e.venta += l.venta; e.utilidad += l.estado === 'sin-costo' ? 0 : l.utilidad;
+    porHora.set(hh, e);
+  }
+
+  return {
+    iso, lineas, venta, ventaCosteada, costo, utilidad,
+    margen: ventaCosteada ? utilidad / ventaCosteada : 0,
+    cobertura: venta ? ventaCosteada / venta : 0,
+    tickets: new Set(lineas.map((l) => l.folio)).size,
+    piezas: lineas.reduce((s, l) => s + l.cantidad, 0),
+    porMenu: agrupar((l) => l.menu || 'Sin categoría'),
+    porProducto: agrupar((l) => `${l.nombre}${l.tam ? ` · ${l.tam}` : ''}`),
+    porHora: [...porHora.values()].sort((a, b) => a.hora - b.hora),
+    pendientes: [...pendientes.values()].sort((a, b) => b.venta - a.venta),
+    modsFaltantes: [...modsFaltantes],
+  };
+}
+
+/* ─────────────────────────── Render: día ─────────────────────────── */
+
+function animarCifra(el, destino, formato) {
+  const inicio = performance.now(), dur = 900;
+  const desde = Number(el.dataset.valor || 0);
+  el.dataset.valor = destino;
+  const paso = (t) => {
+    const p = Math.min(1, (t - inicio) / dur);
+    const e = 1 - Math.pow(1 - p, 4);
+    el.textContent = formato(desde + (destino - desde) * e);
+    if (p < 1) requestAnimationFrame(paso);
+  };
+  requestAnimationFrame(paso);
+}
+
+function pintarDia() {
+  const iso = estado.diaActivo;
+  $('#vacio').hidden = !!iso;
+  $('#contenido-dia').hidden = !iso;
+  if (!iso) return;
+
+  const a = analizar(iso);
+  $('#fecha-larga').textContent = fechaLarga(iso);
+
+  const grande = $('#utilidad-grande');
+  grande.classList.toggle('negativo', a.utilidad < 0);
+  animarCifra(grande, a.utilidad, (v) => pesos(v, 0));
+  animarCifra($('#margen-grande'), a.margen, (v) => pct(v));
+
+  $('#cobertura-pie').innerHTML = a.cobertura >= 0.999
+    ? `Sobre <strong>${pesos(a.venta, 0)}</strong> de venta en <strong>${a.tickets}</strong> tickets. Todo el día está costeado.`
+    : `Calculado sobre <strong>${pesos(a.ventaCosteada, 0)}</strong> de los <strong>${pesos(a.venta, 0)}</strong> vendidos — el <strong>${pct(a.cobertura, 0)}</strong> del día.`;
+
+  animarCifra($('#st-venta'), a.venta, (v) => pesos(v, 0));
+  $('#st-venta-pie').textContent = `${a.piezas} piezas · ${a.tickets} tickets`;
+  animarCifra($('#st-costo'), a.costo, (v) => pesos(v, 0));
+  $('#st-costo-pie').textContent = a.cobertura >= 0.999
+    ? 'con IVA y comisión'
+    : `con IVA y comisión, sobre ${pesos(a.ventaCosteada, 0)} de venta`;
+  animarCifra($('#st-ticket'), a.tickets ? a.venta / a.tickets : 0, (v) => pesos(v, 0));
+  $('#st-ticket-pie').textContent = `${a.tickets ? (a.piezas / a.tickets).toFixed(1) : 0} piezas por ticket`;
+  animarCifra($('#st-uxt'), a.tickets ? a.utilidad / a.tickets : 0, (v) => pesos(v, 0));
+  $('#st-uxt-pie').textContent = 'de lo costeado';
+
+  // Aviso de cobertura
+  const aviso = $('#aviso-cobertura');
+  const faltan = a.pendientes.length;
+  if (faltan || a.modsFaltantes.length) {
+    const partes = [];
+    if (faltan) partes.push(`<strong>${faltan} producto${faltan > 1 ? 's' : ''}</strong> por ${pesos(a.venta - a.ventaCosteada, 0)} sin costo`);
+    if (a.modsFaltantes.length) partes.push(`<strong>${a.modsFaltantes.length} modificador${a.modsFaltantes.length > 1 ? 'es' : ''}</strong> sin definir`);
+    aviso.innerHTML = `${partes.join(' y ')}. Quedan fuera del margen hasta que los captures en <a data-ir="catalogo">Catálogo</a>.`;
+    aviso.hidden = false;
+  } else aviso.hidden = true;
+
+  // Barras por categoría
+  const menus = a.porMenu.filter((m) => m.utilidad !== 0 || m.sinCosto).sort((x, y) => y.utilidad - x.utilidad);
+  const tope = Math.max(...menus.map((m) => Math.abs(m.utilidad)), 1);
+  $('#barras-categoria').innerHTML = menus.map((m, i) => `
+    <div class="barra-fila">
+      <div class="barra-pista" style="width:${(Math.abs(m.utilidad) / tope) * 100}%;animation-delay:${i * 45}ms"></div>
+      <div class="barra-nombre">${m.etiqueta}
+        <small>${pesos(m.venta, 0)} vendidos${m.sinCosto ? ` · ${pesos(m.sinCosto, 0)} sin costear` : ''}</small>
+      </div>
+      <div class="barra-valor">${pesos(m.utilidad, 0)}<br>
+        <small style="color:var(--tinta-suave);font-size:.72rem">${m.margen == null ? '—' : pct(m.margen, 0)}</small>
+      </div>
+    </div>`).join('') || '<p class="vacio-bloque">Sin datos</p>';
+
+  // Ranking de productos
+  const top = [...a.porProducto].sort((x, y) => y.utilidad - x.utilidad).slice(0, 8);
+  $('#ranking-productos').innerHTML = top.map((p) => `
+    <li>
+      <div class="ranking-nombre">${p.etiqueta}<small>${p.cantidad} pz · ${pesos(p.venta, 0)}</small></div>
+      <div class="ranking-valor">${pesos(p.utilidad, 0)}<small>${p.margen == null ? '' : pct(p.margen, 0)}</small></div>
+    </li>`).join('') || '<p class="vacio-bloque">Sin datos</p>';
+
+  // Columnas por hora
+  const maxH = Math.max(...a.porHora.map((h) => h.utilidad), 1);
+  $('#columnas-hora').innerHTML = a.porHora.map((h, i) => {
+    const alto = Math.max(2, (Math.max(0, h.utilidad) / maxH) * 100);
+    const et = `${h.hora % 12 === 0 ? 12 : h.hora % 12}${h.hora < 12 ? 'a' : 'p'}`;
+    return `<div class="columna">
+      <div class="columna-globo">${pesos(h.utilidad, 0)} · ${pesos(h.venta, 0)} venta</div>
+      <div class="columna-barra${h.utilidad < 0 ? ' negativa' : ''}" style="height:${alto}%;animation-delay:${i * 40}ms"></div>
+      <div class="columna-etiqueta">${et}</div>
+    </div>`;
+  }).join('') || '<p class="vacio-bloque">Sin datos de hora</p>';
+}
+
+/* ─────────────────────────── Render: productos ─────────────────────────── */
+
+function pintarProductos() {
+  const iso = estado.diaActivo;
+  const cuerpo = $('#tabla-productos tbody');
+  if (!iso) { cuerpo.innerHTML = '<tr><td colspan="6" class="vacio-bloque">Carga primero la venta de un día.</td></tr>'; return; }
+
+  const a = analizar(iso);
+  const menus = ['todos', ...new Set(a.lineas.map((l) => l.menu).filter(Boolean))];
+  $('#filtros-menu').innerHTML = menus.map((m) =>
+    `<button class="filtro${estado.filtroMenu === m ? ' activo' : ''}" data-menu="${m}">${m === 'todos' ? 'Todo' : m}</button>`).join('');
+
+  // Reagrupa por producto conservando categoría y estado.
+  const m = new Map();
+  for (const l of a.lineas) {
+    if (estado.filtroMenu !== 'todos' && l.menu !== estado.filtroMenu) continue;
+    const k = `${l.nombre}|${l.tam}`;
+    const e = m.get(k) || { nombre: l.nombre, tam: l.tam, menu: l.menu, receta: l.receta, cantidad: 0, venta: 0, costo: 0, utilidad: 0, sinCosto: false, notas: new Set() };
+    e.cantidad += l.cantidad; e.venta += l.venta;
+    if (l.estado === 'sin-costo') e.sinCosto = true;
+    else { e.costo += l.costo; e.utilidad += l.utilidad; }
+    l.notas.forEach((n) => e.notas.add(n));
+    m.set(k, e);
+  }
+
+  const filas = [...m.values()].map((e) => ({ ...e, margen: e.sinCosto ? null : (e.venta ? e.utilidad / e.venta : null) }));
+  const { col, asc } = estado.orden;
+  filas.sort((x, y) => {
+    const a1 = col === 'nombre' ? x.nombre : (x[col] ?? -Infinity);
+    const b1 = col === 'nombre' ? y.nombre : (y[col] ?? -Infinity);
+    const r = typeof a1 === 'string' ? a1.localeCompare(b1, 'es') : a1 - b1;
+    return asc ? r : -r;
+  });
+
+  cuerpo.innerHTML = filas.map((f) => {
+    const clase = f.margen == null ? '' : f.margen >= 0.45 ? '' : f.margen >= 0.3 ? 'bajo' : 'malo';
+    return `<tr>
+      <td>${f.nombre}${f.tam ? ` <span style="color:var(--tinta-suave)">${f.tam}</span>` : ''}
+        ${f.sinCosto ? '<span class="pastilla pastilla-alerta">sin costo</span>' : ''}
+        <span class="sub-celda">${f.sinCosto ? 'Captúralo en Catálogo' : (f.receta || '')}${f.notas.size ? ` · ${[...f.notas][0]}` : ''}</span></td>
+      <td class="num">${f.cantidad}</td>
+      <td class="num">${pesos(f.venta)}</td>
+      <td class="num">${f.sinCosto ? '—' : pesos(f.costo)}</td>
+      <td class="num">${f.sinCosto ? '—' : pesos(f.utilidad)}</td>
+      <td class="num">${f.margen == null ? '—' : `<span class="medidor">${pct(f.margen, 0)}
+        <span class="medidor-pista"><span class="medidor-relleno ${clase}" style="width:${Math.max(0, Math.min(100, f.margen * 100))}%"></span></span></span>`}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="6" class="vacio-bloque">Sin productos en esta categoría.</td></tr>';
+
+  $$('#tabla-productos th.orden').forEach((th) => {
+    th.classList.toggle('activa', th.dataset.col === col);
+    th.classList.toggle('asc', th.dataset.col === col && asc);
+  });
+}
+
+/* ─────────────────────────── Render: catálogo ─────────────────────────── */
+
+function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, origenPrecio) {
+  const comision = (precio || 0) * COMISION;
+  const costoTotal = valor == null ? null : (valor + comision) * (1 + IVA);
+  // El IVA va sobre insumos + comisión, igual que en el Excel.
+  const iva = costoTotal == null ? null : costoTotal - valor - comision;
+  const margen = costoTotal != null && precio ? (precio - costoTotal) / precio : null;
+
+  const renglon = (etiqueta, monto, clase = '') =>
+    `<div class="desglose-fila ${clase}"><span>${etiqueta}</span><span>${pesos(monto)}</span></div>`;
+
+  return `<div class="ficha${pendiente ? ' pendiente' : ''}">
+    <div class="ficha-nombre">${nombre}</div>
+    <div class="ficha-meta">${meta}</div>
+    <div class="ficha-campo">
+      <label>Insumos</label>
+      <input type="number" step="0.01" min="0" data-costo-manual="${clave}" value="${valor ?? ''}" placeholder="0.00">
+    </div>
+    <div class="ficha-resultado">${
+      costoTotal == null ? 'Sin costo: queda fuera del margen' : `
+      <div class="desglose">
+        ${renglon('Insumos', valor)}
+        ${precio
+          ? renglon(`Comisión ${pct(COMISION, 1)}`, comision)
+          : '<div class="desglose-fila tenue"><span>Comisión</span><span>sin precio de venta</span></div>'}
+        ${renglon(`IVA ${pct(IVA, 0)}`, iva)}
+        ${renglon('Costo final', costoTotal, 'desglose-total')}
+        ${precio ? `<div class="desglose-fila desglose-margen">
+          <span>Margen sobre ${pesos(precio, 0)}${
+  origenPrecio ? ` <em class="marca-excel">de ${origenPrecio}</em>` : ''}</span>
+          <span class="${margen < 0.25 ? 'malo' : ''}">${pct(margen, 0)}</span></div>` : ''}
+      </div>`
+    }</div>
+    ${sugerencia ? `<button class="sugerencia" data-sugerir="${clave}" data-valor="${sugerencia.costo}">
+      ¿Es tu <em>${sugerencia.articulo.toLowerCase()}</em>? Usar ${pesos(sugerencia.costo, 0)}
+    </button>` : ''}
+  </div>`;
+}
+
+function pintarCatalogo() {
+  const a = estado.diaActivo ? analizar(estado.diaActivo) : null;
+
+  // Pendientes del día activo
+  const pend = a ? a.pendientes : [];
+  $('#bloque-pendientes').hidden = false;
+  $('#lista-pendientes').innerHTML = pend.length
+    ? `<div class="fichas">${pend.map((p) => fichaCosto(
+      p.clave, `${p.nombre}${p.tam ? ` · ${p.tam}` : ''}`,
+      `${p.menu} · ${p.cantidad} pz · se vende a ${pesos(p.precio, 0)}`,
+      null, p.precio, true, sugerirCosto(p.nombre))).join('')}</div>`
+    : a
+      ? '<p class="vacio-bloque">Todo el día está costeado. Nada pendiente.</p>'
+      : `<p class="vacio-bloque">Aquí aparecen los productos que se vendieron y no tienen costo,
+         con un espacio para capturarlo.<br><br>
+         <button class="btn btn-solido" data-ir="dia">Carga primero la venta de un día</button></p>`;
+
+  // Costos manuales ya capturados. Si el producto se vendió en el día activo,
+  // le prestamos su precio para poder mostrar comisión y margen.
+  const precios = new Map();
+  if (a) {
+    for (const l of a.lineas) {
+      for (const k of new Set([claveManual(l.nombre, l.tam), normalizar(l.nombre)])) {
+        const e = precios.get(k) || { venta: 0, cantidad: 0, menu: l.menu };
+        e.venta += l.venta; e.cantidad += l.cantidad;
+        precios.set(k, e);
+      }
+    }
+  }
+  const manuales = Object.entries(estado.costosManuales).sort((x, y) => x[0].localeCompare(y[0], 'es'));
+  // Si no se vendió hoy: primero el menú, y solo si tampoco está ahí, el Excel.
+  const preciosExcel = new Map(
+    Object.entries(CAT.pan).filter(([, d]) => d.precio).map(([n, d]) => [normalizar(n), d.precio]));
+
+  $('#lista-manuales').innerHTML = manuales.length
+    ? `<div class="fichas">${manuales.map(([k, v]) => {
+      const d = precios.get(k);
+      const precioReal = d && d.cantidad ? d.venta / d.cantidad : null;
+      const deMenu = precioMenu(k, '');
+      const precio = precioReal ?? deMenu ?? preciosExcel.get(k) ?? null;
+      const origen = precioReal ? null : (deMenu != null ? 'menú' : (precio ? 'Excel' : null));
+      const meta = precioReal
+        ? `${d.menu} · ${d.cantidad} pz hoy · se vende a ${pesos(precioReal, 0)}`
+        : precio
+          ? `No se vendió en este día · precio de ${origen} ${pesos(precio, 0)}`
+          : 'Costo capturado · sin precio de venta';
+      return fichaCosto(k, k.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()),
+        meta, v, precio, false, null, origen);
+    }).join('')}</div>`
+    : '<p class="vacio-bloque">Aún no capturas ningún costo a mano.</p>';
+
+  // Modificadores
+  const vistos = new Set(Object.keys(estado.costosModificadores));
+  if (a) a.modsFaltantes.forEach((m) => vistos.add(m));
+  $('#lista-modificadores').innerHTML = `
+    <div class="fichas">
+      ${[...vistos].sort().map((k) => {
+    const v = estado.costosModificadores[k];
+    return `<div class="ficha${v == null ? ' pendiente' : ''}">
+          <div class="ficha-nombre">${k.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())}</div>
+          <div class="ficha-campo">
+            <label>Costo</label>
+            <input type="number" step="0.01" min="0" data-costo-mod="${k}" value="${v ?? ''}" placeholder="0.00">
+          </div>
+          <div class="ficha-resultado">${v == null ? 'Sin definir: no suma al costo' : 'Se suma a los insumos de la bebida'}</div>
+        </div>`;
+  }).join('')}
+      ${[12, 16, 20].map((oz) => `<div class="ficha">
+        <div class="ficha-nombre">Shot de jarabe · ${oz} oz</div>
+        <div class="ficha-meta">Lattes de sabor y jarabes extra</div>
+        <div class="ficha-campo"><label>Costo</label>
+          <input type="number" step="0.01" min="0" data-jarabe="${oz}" value="${estado.jarabe[oz]}"></div>
+        <div class="ficha-resultado">Sale de tu fila <em>Latte con jarabe</em></div>
+      </div>`).join('')}
+    </div>`;
+
+  // Recetas del Excel
+  $('#nombre-fuente').textContent = CAT.fuente;
+  $('#vigencia-menu').textContent = MENU.vigencia;
+  $('#tabla-recetas tbody').innerHTML = CAT.recetas
+    .slice().sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'))
+    .map((r) => {
+      const conLeche = Object.keys(r.leches).length > 0;
+      const sel = estado.lecheTabla[r.nombre] || LECHE_PREDETERMINADA;
+      const propio = estado.costosReceta[r.nombre];
+      const base = propio ?? r.insumos;
+      const insumos = conLeche ? base + r.leches[sel] : base;
+      // Mismo orden que el Excel: la comisión entra al bruto y luego todo lleva IVA.
+      // El precio sale del menú; el del Excel solo si el menú no lo trae.
+      const deMenu = precioMenu(r.base, r.oz ? `${r.oz}oz` : '');
+      const precio = deMenu ?? r.precioExcel;
+      const comision = (precio || 0) * COMISION;
+      const costo = (insumos + comision) * (1 + IVA);
+      const margen = precio ? (precio - costo) / precio : null;
+      return `<tr${propio != null ? ' class="fila-corregida"' : ''}>
+      <td>${r.nombre}${propio != null
+  ? ` <button class="revertir" data-revertir="${r.nombre}" title="Volver al costo del Excel (${pesos(r.insumos)})">revertir</button>`
+  : ''}</td>
+      <td class="num"><input class="celda-num" type="number" step="0.01" min="0"
+        data-costo-receta="${r.nombre}" value="${propio ?? ''}" placeholder="${r.insumos.toFixed(2)}"></td>
+      ${TIPOS_LECHE.map((t) => `<td class="num${conLeche && t === sel ? ' leche-elegida' : ''}">${
+        conLeche ? pesos(r.leches[t]) : '—'}</td>`).join('')}
+      <td>${conLeche ? `<select class="sel-leche" data-leche-receta="${r.nombre}">${
+        TIPOS_LECHE.map((t) => `<option value="${t}"${t === sel ? ' selected' : ''}>${ETIQUETA_LECHE[t]}</option>`).join('')
+      }</select>` : '<span class="tenue">sin leche</span>'}</td>
+      <td class="num">${pesos(insumos)}</td>
+      <td class="num tenue">${precio ? pesos(comision) : '—'}</td>
+      <td class="num fuerte">${pesos(costo)}</td>
+      <td class="num tenue">${precio ? `${pesos(precio, 0)}${deMenu == null ? ' <em class="marca-excel">Excel</em>' : ''}` : '—'}</td>
+      <td class="num fuerte ${margen != null && margen < 0.25 ? 'malo' : ''}">${
+        margen != null ? pct(margen, 0) : '—'}</td>
+    </tr>`;
+    }).join('');
+}
+
+/* ─────────────────────────── Render: histórico ─────────────────────────── */
+
+function pintarHistorico() {
+  const dias = Object.keys(estado.dias).sort();
+  const cuerpo = $('#tabla-historico tbody');
+  if (!dias.length) {
+    $('#columnas-historico').innerHTML = '';
+    cuerpo.innerHTML = '<tr><td colspan="7" class="vacio-bloque">Todavía no cargas ningún día.</td></tr>';
+    return;
+  }
+
+  const res = dias.map(analizar);
+  const tope = Math.max(...res.map((r) => r.utilidad), 1);
+  $('#columnas-historico').innerHTML = res.map((r, i) => {
+    const [, m, d] = r.iso.split('-');
+    return `<div class="columna" data-ir-dia="${r.iso}" style="cursor:pointer">
+      <div class="columna-globo">${fechaLarga(r.iso)} · ${pesos(r.utilidad, 0)}</div>
+      <div class="columna-barra${r.utilidad < 0 ? ' negativa' : ''}" style="height:${Math.max(2, (Math.max(0, r.utilidad) / tope) * 100)}%;animation-delay:${i * 40}ms"></div>
+      <div class="columna-etiqueta">${d}/${m}</div>
+    </div>`;
+  }).join('');
+
+  cuerpo.innerHTML = res.slice().reverse().map((r) => `<tr>
+    <td><a data-ir-dia="${r.iso}" style="cursor:pointer;text-decoration:underline;text-underline-offset:2px">${fechaLarga(r.iso)}</a>
+      ${r.cobertura < 0.999 ? `<span class="sub-celda">${pct(r.cobertura, 0)} costeado</span>` : ''}</td>
+    <td class="num">${r.tickets}</td>
+    <td class="num">${pesos(r.venta, 0)}${r.cobertura < 0.999 ? `<span class="sub-celda">${pesos(r.ventaCosteada, 0)} costeado</span>` : ''}</td>
+    <td class="num">${pesos(r.costo, 0)}</td>
+    <td class="num">${pesos(r.utilidad, 0)}</td>
+    <td class="num">${pct(r.margen, 0)}</td>
+    <td class="num"><button class="enlace-borrar" data-borrar-dia="${r.iso}">Quitar</button></td>
+  </tr>`).join('');
+}
+
+/* ─────────────────────────── Navegación ─────────────────────────── */
+
+function pintar() {
+  pintarDia(); pintarProductos(); pintarCatalogo(); pintarHistorico();
+}
+
+function irA(vista) {
+  $$('.pestana').forEach((b) => b.classList.toggle('activa', b.dataset.vista === vista));
+  $$('.vista').forEach((v) => v.classList.toggle('activa', v.id === `vista-${vista}`));
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+/* ─────────────────────────── Carga de archivos ─────────────────────────── */
+
+function recibirCSV(archivo) {
+  const lector = new FileReader();
+  lector.onload = () => {
+    try {
+      const porDia = importarPolotab(String(lector.result));
+      const nuevos = Object.keys(porDia).sort();
+      Object.assign(estado.dias, porDia);
+      estado.diaActivo = nuevos[nuevos.length - 1];
+      guardar(); pintar(); irA('dia');
+      brindis(nuevos.length === 1
+        ? `Listo: ${fechaLarga(nuevos[0])}`
+        : `Listo: ${nuevos.length} días cargados`);
+    } catch (e) {
+      brindis(e.message);
+    }
+  };
+  lector.onerror = () => brindis('No pude leer el archivo.');
+  lector.readAsText(archivo, 'UTF-8');
+}
+
+function exportarRespaldo() {
+  const blob = new Blob([JSON.stringify({
+    dias: estado.dias, costosManuales: estado.costosManuales,
+    costosModificadores: estado.costosModificadores, jarabe: estado.jarabe,
+  }, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `dossis-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  brindis('Respaldo descargado');
+}
+
+/* ─────────────────────────── Eventos ─────────────────────────── */
+
+$('#pestanas').addEventListener('click', (e) => {
+  const b = e.target.closest('.pestana');
+  if (b) irA(b.dataset.vista);
+});
+
+$('#btn-cargar').addEventListener('click', () => $('#archivo').click());
+$('#btn-cargar-2').addEventListener('click', () => $('#archivo').click());
+$('#archivo').addEventListener('change', (e) => {
+  if (e.target.files[0]) recibirCSV(e.target.files[0]);
+  e.target.value = '';
+});
+
+const zona = $('#zona-soltar');
+['dragenter', 'dragover'].forEach((ev) => document.addEventListener(ev, (e) => {
+  e.preventDefault(); zona.classList.add('encima');
+}));
+['dragleave', 'drop'].forEach((ev) => document.addEventListener(ev, (e) => {
+  e.preventDefault();
+  if (ev === 'drop' || e.relatedTarget === null) zona.classList.remove('encima');
+}));
+document.addEventListener('drop', (e) => {
+  const f = e.dataTransfer.files[0];
+  if (f) recibirCSV(f);
+});
+
+// Menú ···
+$('#btn-mas').addEventListener('click', (e) => {
+  e.stopPropagation();
+  $('#desplegable').hidden = !$('#desplegable').hidden;
+});
+document.addEventListener('click', () => { $('#desplegable').hidden = true; });
+$('#desplegable').addEventListener('click', (e) => {
+  const acc = e.target.dataset.accion;
+  if (acc === 'exportar') exportarRespaldo();
+  if (acc === 'importar') $('#archivo-respaldo').click();
+  if (acc === 'borrar' && confirm('¿Borrar todos los días y costos capturados? No se puede deshacer.')) {
+    localStorage.removeItem(LLAVE);
+    Object.assign(estado, { dias: {}, costosManuales: {}, costosModificadores: {}, diaActivo: null });
+    cargar(); pintar(); brindis('Todo borrado');
+  }
+});
+$('#archivo-respaldo').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const lector = new FileReader();
+  lector.onload = () => {
+    try {
+      const g = JSON.parse(String(lector.result));
+      Object.assign(estado, {
+        dias: g.dias || {}, costosManuales: g.costosManuales || {},
+        costosModificadores: g.costosModificadores || {}, jarabe: g.jarabe || estado.jarabe,
+        costosReceta: g.costosReceta || {}, lecheTabla: g.lecheTabla || {},
+      });
+      const d = Object.keys(estado.dias).sort();
+      estado.diaActivo = d[d.length - 1] || null;
+      guardar(); pintar(); brindis('Respaldo restaurado');
+    } catch (err) { brindis('Ese archivo no es un respaldo válido.'); }
+  };
+  lector.readAsText(f, 'UTF-8');
+  e.target.value = '';
+});
+
+// Ordenar tabla de productos
+$('#tabla-productos thead').addEventListener('click', (e) => {
+  const th = e.target.closest('th.orden');
+  if (!th) return;
+  const col = th.dataset.col;
+  estado.orden = { col, asc: estado.orden.col === col ? !estado.orden.asc : col === 'nombre' };
+  pintarProductos();
+});
+
+// Filtros de categoría
+$('#filtros-menu').addEventListener('click', (e) => {
+  const b = e.target.closest('.filtro');
+  if (!b) return;
+  estado.filtroMenu = b.dataset.menu;
+  pintarProductos();
+});
+
+// Captura de costos
+document.addEventListener('change', (e) => {
+  const t = e.target;
+
+  // La leche de la tabla de recetas es solo para consultar: no toca el margen del día.
+  if (t.dataset.lecheReceta !== undefined) {
+    estado.lecheTabla[t.dataset.lecheReceta] = t.value;
+    guardar(); pintarCatalogo();
+    return;
+  }
+
+  const v = t.value === '' ? null : Number(t.value);
+
+  if (t.dataset.costoManual !== undefined) {
+    if (v == null) delete estado.costosManuales[t.dataset.costoManual];
+    else estado.costosManuales[t.dataset.costoManual] = v;
+  } else if (t.dataset.costoMod !== undefined) {
+    if (v == null) delete estado.costosModificadores[t.dataset.costoMod];
+    else estado.costosModificadores[t.dataset.costoMod] = v;
+  } else if (t.dataset.jarabe !== undefined) {
+    estado.jarabe[t.dataset.jarabe] = v ?? 0;
+  } else if (t.dataset.costoReceta !== undefined) {
+    // Vaciar el campo devuelve la receta al costo del Excel.
+    if (v == null) delete estado.costosReceta[t.dataset.costoReceta];
+    else estado.costosReceta[t.dataset.costoReceta] = v;
+  } else return;
+
+  guardar(); pintar(); brindis('Costo actualizado');
+});
+
+// Enlaces internos
+document.addEventListener('click', (e) => {
+  const sug = e.target.closest('[data-sugerir]');
+  if (sug) {
+    estado.costosManuales[sug.dataset.sugerir] = Number(sug.dataset.valor);
+    guardar(); pintar(); brindis('Costo aplicado');
+    return;
+  }
+
+  const rev = e.target.closest('[data-revertir]');
+  if (rev) {
+    delete estado.costosReceta[rev.dataset.revertir];
+    guardar(); pintar(); brindis('Volvió al costo del Excel');
+    return;
+  }
+
+  const irVista = e.target.closest('[data-ir]');
+  if (irVista) { irA(irVista.dataset.ir); return; }
+
+  const borrar = e.target.closest('[data-borrar-dia]');
+  if (borrar) {
+    const iso = borrar.dataset.borrarDia;
+    if (!confirm(`¿Quitar ${fechaLarga(iso)}?`)) return;
+    delete estado.dias[iso];
+    if (estado.diaActivo === iso) {
+      const d = Object.keys(estado.dias).sort();
+      estado.diaActivo = d[d.length - 1] || null;
+    }
+    guardar(); pintar(); brindis('Día eliminado');
+    return;
+  }
+
+  const irDia = e.target.closest('[data-ir-dia]');
+  if (irDia) { estado.diaActivo = irDia.dataset.irDia; pintar(); irA('dia'); }
+});
+
+/* ─────────────────────────── Arranque ─────────────────────────── */
+
+cargar();
+const dias = Object.keys(estado.dias).sort();
+estado.diaActivo = dias[dias.length - 1] || null;
+pintar();
