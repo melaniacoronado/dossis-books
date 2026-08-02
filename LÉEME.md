@@ -1,20 +1,39 @@
 # Dossis · Margen diario
 
-App local para saber cuánto ganaste cada día. Cruza el reporte de ventas de Polotab
-contra tu hoja de costeo.
+App para saber cuánto ganaste cada día. Cruza el reporte de ventas de Polotab
+contra tu hoja de costeo y el menú vigente.
 
 ## Cómo usarla
 
-1. Abre `index.html` (doble clic).
+1. Abre la app.
 2. Arrastra el `items_sales.csv` que baja Polotab, o usa **Cargar venta del día**.
 3. Listo.
-
-Todo se guarda en tu navegador, en esta computadora. Nada se sube a internet.
-Usa siempre el mismo navegador o perderás el historial.
 
 **Respalda de vez en cuando** desde el menú `···` → *Exportar respaldo*. Eso baja un
 archivo `.json` con todos tus días y costos capturados, que puedes volver a cargar
 con *Importar respaldo*.
+
+## Dónde se guardan los datos
+
+Si `data/config.js` tiene las credenciales de Supabase, todo vive en la nube y
+puedes entrar desde cualquier aparato. Si no las tiene, la app funciona igual pero
+guarda solo en ese navegador.
+
+### Publicar la app
+
+Ver [`supabase/esquema.sql`](supabase/esquema.sql) para las tablas.
+
+1. **Supabase** → crea un proyecto → SQL Editor → pega y corre `supabase/esquema.sql`
+2. Settings → API → copia **Project URL** y **anon public** a `data/config.js`
+   *(la `service_role key` nunca va aquí)*
+3. **Vercel** → Import Git Repository → framework **Other** → Deploy
+4. Vercel → Settings → Deployment Protection → activa **Vercel Authentication**
+
+El paso 4 importa: sin login, cualquiera con la URL vería tus costos y márgenes.
+Esa opción hace que el sitio solo abra si estás dentro de tu cuenta de Vercel.
+
+La primera vez que abras la app ya conectada, sube sola a la nube lo que tenías
+guardado en el navegador.
 
 ## Las cuatro pantallas
 
