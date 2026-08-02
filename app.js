@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════
-   Dossis · Margen diario
+   Dossis Books · margen diario
    Cruza el reporte de ventas de Polotab contra la hoja de costeo.
    ═══════════════════════════════════════════════════════════════════ */
 
@@ -996,7 +996,7 @@ function exportarRespaldo() {
   }, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `dossis-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `dossis-books-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
   brindis('Respaldo descargado');

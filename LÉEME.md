@@ -1,4 +1,4 @@
-# Dossis · Margen diario
+# Dossis Books
 
 App para saber cuánto ganaste cada día. Cruza el reporte de ventas de Polotab
 contra tu hoja de costeo y el menú vigente.
