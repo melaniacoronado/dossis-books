@@ -55,34 +55,139 @@ const estado = {
   orden: { col: 'utilidad', asc: false },
 };
 
-function guardar() {
-  try {
-    localStorage.setItem(LLAVE, JSON.stringify({
-      dias: estado.dias,
-      costosManuales: estado.costosManuales,
-      costosModificadores: estado.costosModificadores,
-      jarabe: estado.jarabe,
-      costosReceta: estado.costosReceta,
-      lecheTabla: estado.lecheTabla,
-    }));
-  } catch (e) {
-    brindis('No se pudo guardar. Exporta un respaldo desde el menú ···');
-  }
+// Lo que se persiste, además de los días.
+const AJUSTES = ['costosManuales', 'costosModificadores', 'jarabe', 'costosReceta', 'lecheTabla'];
+
+/* ── Almacén ──────────────────────────────────────────────────────────
+   Dos implementaciones con la misma interfaz. Si hay credenciales de
+   Supabase se usa la nube; si no, el navegador. Así la app sigue
+   funcionando aunque la base no esté configurada o no responda.
+   ─────────────────────────────────────────────────────────────────── */
+
+function almacenNavegador() {
+  const leerCrudo = () => {
+    try { return JSON.parse(localStorage.getItem(LLAVE) || '{}'); } catch (e) { return {}; }
+  };
+  const escribir = (g) => localStorage.setItem(LLAVE, JSON.stringify(g));
+
+  return {
+    nube: false,
+    async leerTodo() {
+      const g = leerCrudo();
+      return { dias: g.dias || {}, ajustes: g };
+    },
+    async guardarAjustes(parcial) {
+      escribir({ ...leerCrudo(), ...parcial });
+    },
+    async reemplazarDias(porDia) {
+      const g = leerCrudo();
+      escribir({ ...g, dias: { ...(g.dias || {}), ...porDia } });
+    },
+    async borrarDia(iso) {
+      const g = leerCrudo();
+      if (g.dias) delete g.dias[iso];
+      escribir(g);
+    },
+    async borrarTodo() { localStorage.removeItem(LLAVE); },
+  };
 }
 
-function cargar() {
-  try {
-    const g = JSON.parse(localStorage.getItem(LLAVE) || '{}');
-    Object.assign(estado, {
-      dias: g.dias || {},
-      costosManuales: g.costosManuales || {},
-      costosModificadores: g.costosModificadores || {},
-      jarabe: g.jarabe || estado.jarabe,
-      costosReceta: g.costosReceta || {},
-      lecheTabla: g.lecheTabla || {},
-    });
-  } catch (e) { /* arranca en limpio */ }
+function almacenSupabase(cfg) {
+  const sb = window.supabase.createClient(cfg.url, cfg.anonKey);
+  const perfil = cfg.perfil || 'dossis';
+  const revisar = ({ error }) => { if (error) throw new Error(error.message); };
 
+  // Una línea de venta en la base -> los 9 campos que usa la app.
+  const aFila = (v) => [v.fecha, v.hora || '', v.folio || '', v.item || '',
+    v.tamano || '', v.modificadores || '', v.menu || '', Number(v.cantidad) || 0, Number(v.total) || 0];
+
+  return {
+    nube: true,
+    async leerTodo() {
+      const [ventas, ajustes] = await Promise.all([
+        sb.from('ventas').select('*').eq('perfil', perfil).order('fecha').order('id'),
+        sb.from('configuracion').select('clave, valor').eq('perfil', perfil),
+      ]);
+      revisar(ventas); revisar(ajustes);
+
+      const dias = {};
+      for (const v of ventas.data) (dias[v.fecha] ||= []).push(aFila(v));
+      const g = {};
+      for (const { clave, valor } of ajustes.data) g[clave] = valor;
+      return { dias, ajustes: g, vacia: !ventas.data.length && !ajustes.data.length };
+    },
+
+    async guardarAjustes(parcial) {
+      const filas = Object.entries(parcial)
+        .map(([clave, valor]) => ({ perfil, clave, valor, actualizado_en: new Date().toISOString() }));
+      if (filas.length) revisar(await sb.from('configuracion').upsert(filas, { onConflict: 'perfil,clave' }));
+    },
+
+    // Subir un CSV reemplaza esos días completos: volver a subirlo no duplica.
+    async reemplazarDias(porDia) {
+      const fechas = Object.keys(porDia);
+      if (!fechas.length) return;
+      revisar(await sb.from('ventas').delete().eq('perfil', perfil).in('fecha', fechas));
+
+      const filas = [];
+      for (const [fecha, lineas] of Object.entries(porDia)) {
+        for (const l of lineas) {
+          filas.push({
+            perfil, fecha, hora: l[1], folio: l[2], item: l[3], tamano: l[4],
+            modificadores: l[5], menu: l[6], cantidad: l[7], total: l[8],
+            empleado: l[9] || null, canal: l[10] || null,
+          });
+        }
+      }
+      // Supabase se atraganta con lotes muy grandes; van de 500 en 500.
+      for (let i = 0; i < filas.length; i += 500) {
+        revisar(await sb.from('ventas').insert(filas.slice(i, i + 500)));
+      }
+    },
+
+    async borrarDia(iso) {
+      revisar(await sb.from('ventas').delete().eq('perfil', perfil).eq('fecha', iso));
+    },
+
+    async borrarTodo() {
+      revisar(await sb.from('ventas').delete().eq('perfil', perfil));
+      revisar(await sb.from('configuracion').delete().eq('perfil', perfil));
+    },
+  };
+}
+
+const cfgSupabase = window.CONFIG_SUPABASE;
+const DB = (cfgSupabase && cfgSupabase.url && cfgSupabase.anonKey && window.supabase)
+  ? almacenSupabase(cfgSupabase)
+  : almacenNavegador();
+
+/* ── Guardado ─────────────────────────────────────────────────────── */
+
+let pendienteGuardar = null;
+
+/** Guarda los ajustes. Junta los cambios seguidos en una sola escritura. */
+function guardar() {
+  clearTimeout(pendienteGuardar);
+  pendienteGuardar = setTimeout(async () => {
+    const parcial = {};
+    for (const k of AJUSTES) parcial[k] = estado[k];
+    try {
+      await DB.guardarAjustes(parcial);
+    } catch (e) {
+      brindis('No se pudo guardar. Exporta un respaldo desde el menú ···');
+    }
+  }, 300);
+}
+
+/** Espera a que termine cualquier guardado pendiente. */
+async function guardarYa() {
+  clearTimeout(pendienteGuardar);
+  const parcial = {};
+  for (const k of AJUSTES) parcial[k] = estado[k];
+  try { await DB.guardarAjustes(parcial); } catch (e) { /* ya se avisó */ }
+}
+
+function sembrarBase() {
   // El pan dulce ya viene costeado en el Excel: siembra los que falten.
   for (const [nombre, d] of Object.entries(CAT.pan)) {
     const k = normalizar(nombre);
@@ -91,6 +196,46 @@ function cargar() {
   for (const [k, v] of Object.entries(MODIFICADORES_BASE)) {
     if (!(k in estado.costosModificadores)) estado.costosModificadores[k] = v;
   }
+}
+
+async function cargar() {
+  let leido = { dias: {}, ajustes: {} };
+  try {
+    leido = await DB.leerTodo();
+  } catch (e) {
+    brindis('No pude leer la base. Reintenta o revisa tu conexión.');
+    throw e;
+  }
+
+  const g = leido.ajustes || {};
+  Object.assign(estado, {
+    dias: leido.dias || {},
+    costosManuales: g.costosManuales || {},
+    costosModificadores: g.costosModificadores || {},
+    jarabe: g.jarabe || estado.jarabe,
+    costosReceta: g.costosReceta || {},
+    lecheTabla: g.lecheTabla || {},
+  });
+
+  sembrarBase();
+  return leido;
+}
+
+/** Si la nube está vacía y hay datos viejos en este navegador, los sube. */
+async function migrarDesdeNavegador() {
+  let viejo;
+  try { viejo = JSON.parse(localStorage.getItem(LLAVE) || 'null'); } catch (e) { return false; }
+  if (!viejo) return false;
+
+  const dias = viejo.dias || {};
+  const hayAlgo = Object.keys(dias).length || AJUSTES.some((k) => viejo[k] && Object.keys(viejo[k]).length);
+  if (!hayAlgo) return false;
+
+  const parcial = {};
+  for (const k of AJUSTES) if (viejo[k]) parcial[k] = viejo[k];
+  await DB.guardarAjustes(parcial);
+  await DB.reemplazarDias(dias);
+  return true;
 }
 
 /* ─────────────────────────── Lectura del CSV ─────────────────────────── */
@@ -130,6 +275,11 @@ function importarPolotab(texto) {
     idx[col] = i;
   }
 
+  const opcional = (col, f) => {
+    const i = encabezado.indexOf(col);
+    return i === -1 ? '' : (f[i] || '');
+  };
+
   const porDia = {};
   for (const f of filas.slice(1)) {
     const iso = (f[idx['Fecha ISO']] || '').slice(0, 10);
@@ -144,6 +294,9 @@ function importarPolotab(texto) {
       f[idx['Menu']] || '',
       Number(f[idx['Cantidad']]) || 0,
       Number(f[idx['Total']]) || 0,
+      // Opcionales: no los usa el cálculo, pero se guardan en la base.
+      opcional('Nombre Empleado', f),
+      opcional('Canal', f),
     ]);
   }
   if (!Object.keys(porDia).length) throw new Error('No encontré ninguna venta con fecha válida.');
@@ -818,10 +971,15 @@ function recibirCSV(archivo) {
       const nuevos = Object.keys(porDia).sort();
       Object.assign(estado.dias, porDia);
       estado.diaActivo = nuevos[nuevos.length - 1];
-      guardar(); pintar(); irA('dia');
-      brindis(nuevos.length === 1
-        ? `Listo: ${fechaLarga(nuevos[0])}`
-        : `Listo: ${nuevos.length} días cargados`);
+      pintar(); irA('dia');
+      brindis('Guardando…');
+      DB.reemplazarDias(porDia).then(() => {
+        brindis(nuevos.length === 1
+          ? `Listo: ${fechaLarga(nuevos[0])}`
+          : `Listo: ${nuevos.length} días cargados`);
+      }).catch(() => {
+        brindis('Se cargó, pero no se pudo guardar. Exporta un respaldo desde el menú ···');
+      });
     } catch (e) {
       brindis(e.message);
     }
@@ -834,6 +992,7 @@ function exportarRespaldo() {
   const blob = new Blob([JSON.stringify({
     dias: estado.dias, costosManuales: estado.costosManuales,
     costosModificadores: estado.costosModificadores, jarabe: estado.jarabe,
+    costosReceta: estado.costosReceta, lecheTabla: estado.lecheTabla,
   }, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -882,8 +1041,15 @@ $('#desplegable').addEventListener('click', (e) => {
   if (acc === 'importar') $('#archivo-respaldo').click();
   if (acc === 'borrar' && confirm('¿Borrar todos los días y costos capturados? No se puede deshacer.')) {
     localStorage.removeItem(LLAVE);
-    Object.assign(estado, { dias: {}, costosManuales: {}, costosModificadores: {}, diaActivo: null });
-    cargar(); pintar(); brindis('Todo borrado');
+    DB.borrarTodo()
+      .then(() => {
+        Object.assign(estado, {
+          dias: {}, costosManuales: {}, costosModificadores: {},
+          costosReceta: {}, lecheTabla: {}, diaActivo: null,
+        });
+        sembrarBase(); pintar(); brindis('Todo borrado');
+      })
+      .catch(() => brindis('No se pudo borrar. Revisa tu conexión.'));
   }
 });
 $('#archivo-respaldo').addEventListener('change', (e) => {
@@ -900,7 +1066,10 @@ $('#archivo-respaldo').addEventListener('change', (e) => {
       });
       const d = Object.keys(estado.dias).sort();
       estado.diaActivo = d[d.length - 1] || null;
-      guardar(); pintar(); brindis('Respaldo restaurado');
+      sembrarBase(); pintar();
+      Promise.all([guardarYa(), DB.reemplazarDias(estado.dias)])
+        .then(() => brindis('Respaldo restaurado'))
+        .catch(() => brindis('Se restauró en pantalla, pero no se pudo guardar.'));
     } catch (err) { brindis('Ese archivo no es un respaldo válido.'); }
   };
   lector.readAsText(f, 'UTF-8');
@@ -982,7 +1151,10 @@ document.addEventListener('click', (e) => {
       const d = Object.keys(estado.dias).sort();
       estado.diaActivo = d[d.length - 1] || null;
     }
-    guardar(); pintar(); brindis('Día eliminado');
+    pintar();
+    DB.borrarDia(iso)
+      .then(() => brindis('Día eliminado'))
+      .catch(() => brindis('No se pudo borrar de la base. Recarga la página.'));
     return;
   }
 
@@ -992,7 +1164,32 @@ document.addEventListener('click', (e) => {
 
 /* ─────────────────────────── Arranque ─────────────────────────── */
 
-cargar();
-const dias = Object.keys(estado.dias).sort();
-estado.diaActivo = dias[dias.length - 1] || null;
-pintar();
+(async () => {
+  const velo = $('#cargando');
+  try {
+    const leido = await cargar();
+
+    // La primera vez con base en la nube, sube lo que ya estaba en este navegador.
+    if (DB.nube && leido.vacia) {
+      const migro = await migrarDesdeNavegador();
+      if (migro) {
+        await cargar();
+        brindis('Subí a la nube lo que tenías guardado aquí');
+      }
+    }
+
+    const dias = Object.keys(estado.dias).sort();
+    estado.diaActivo = dias[dias.length - 1] || null;
+    pintar();
+  } catch (e) {
+    if (velo) {
+      velo.innerHTML = `<div class="cargando-caja">
+        <p class="cargando-titulo">No pude conectar con la base</p>
+        <p class="cargando-detalle">${e.message}</p>
+        <button class="btn btn-solido" onclick="location.reload()">Reintentar</button>
+      </div>`;
+    }
+    return;
+  }
+  if (velo) velo.remove();
+})();
