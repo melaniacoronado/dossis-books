@@ -49,6 +49,8 @@ const estado = {
   costosModificadores: {},   // nombre normalizado -> costo
   jarabe: { 12: 8.80, 16: 12.61, 20: 16.13 },
   costosReceta: {},          // nombre de receta -> insumos corregidos a mano (pisa al Excel)
+  preciosReceta: {},         // nombre de receta -> precio de lista corregido (pisa al menú)
+  preciosManuales: {},       // clave de producto -> precio de lista corregido
   lecheTabla: {},            // nombre de receta -> leche elegida en la tabla de Catálogo
   diaActivo: null,
   filtroMenu: 'todos',
@@ -56,7 +58,8 @@ const estado = {
 };
 
 // Lo que se persiste, además de los días.
-const AJUSTES = ['costosManuales', 'costosModificadores', 'jarabe', 'costosReceta', 'lecheTabla'];
+const AJUSTES = ['costosManuales', 'costosModificadores', 'jarabe', 'costosReceta',
+  'preciosReceta', 'preciosManuales', 'lecheTabla'];
 
 // Cliente de Supabase, para el login. Lo llena almacenSupabase().
 let SB = null;
@@ -218,6 +221,8 @@ async function cargar() {
     costosModificadores: g.costosModificadores || {},
     jarabe: g.jarabe || estado.jarabe,
     costosReceta: g.costosReceta || {},
+    preciosReceta: g.preciosReceta || {},
+    preciosManuales: g.preciosManuales || {},
     lecheTabla: g.lecheTabla || {},
   });
 
@@ -766,12 +771,13 @@ function pintarProductos() {
 
 /* ─────────────────────────── Render: catálogo ─────────────────────────── */
 
-function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, origenPrecio) {
+function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, origenPrecio, precioLista) {
   const comision = (precio || 0) * COMISION;
   const costoTotal = valor == null ? null : (valor + comision) * (1 + IVA);
   // El IVA va sobre insumos + comisión, igual que en el Excel.
   const iva = costoTotal == null ? null : costoTotal - valor - comision;
   const margen = costoTotal != null && precio ? (precio - costoTotal) / precio : null;
+  const precioPropio = estado.preciosManuales[clave];
 
   const renglon = (etiqueta, monto, clase = '') =>
     `<div class="desglose-fila ${clase}"><span>${etiqueta}</span><span>${pesos(monto)}</span></div>`;
@@ -779,9 +785,16 @@ function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, o
   return `<div class="ficha${pendiente ? ' pendiente' : ''}">
     <div class="ficha-nombre">${nombre}</div>
     <div class="ficha-meta">${meta}</div>
-    <div class="ficha-campo">
-      <label>Insumos</label>
-      <input type="number" step="0.01" min="0" data-costo-manual="${clave}" value="${valor ?? ''}" placeholder="0.00">
+    <div class="ficha-campos">
+      <div class="ficha-campo">
+        <label>Insumos</label>
+        <input type="number" step="0.01" min="0" data-costo-manual="${clave}" value="${valor ?? ''}" placeholder="0.00">
+      </div>
+      <div class="ficha-campo">
+        <label>Precio</label>
+        <input type="number" step="0.01" min="0" data-precio-manual="${clave}"
+          value="${precioPropio ?? ''}" placeholder="${precioLista != null ? precioLista.toFixed(2) : '0.00'}">
+      </div>
     </div>
     <div class="ficha-resultado">${
       costoTotal == null ? 'Sin costo: queda fuera del margen' : `
@@ -794,7 +807,7 @@ function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, o
         ${renglon('Costo final', costoTotal, 'desglose-total')}
         ${precio ? `<div class="desglose-fila desglose-margen">
           <span>Margen sobre ${pesos(precio, 0)}${
-  origenPrecio ? ` <em class="marca-excel">de ${origenPrecio}</em>` : ''}</span>
+  origenPrecio ? ` <em class="marca-excel">${origenPrecio}</em>` : ''}</span>
           <span class="${margen < 0.25 ? 'malo' : ''}">${pct(margen, 0)}</span></div>` : ''}
       </div>`
     }</div>
@@ -811,10 +824,14 @@ function pintarCatalogo() {
   const pend = a ? a.pendientes : [];
   $('#bloque-pendientes').hidden = false;
   $('#lista-pendientes').innerHTML = pend.length
-    ? `<div class="fichas">${pend.map((p) => fichaCosto(
-      p.clave, `${p.nombre}${p.tam ? ` · ${p.tam}` : ''}`,
-      `${p.menu} · ${p.cantidad} pz · se vende a ${pesos(p.precio, 0)}`,
-      null, p.precio, true, sugerirCosto(p.nombre))).join('')}</div>`
+    ? `<div class="fichas">${pend.map((p) => {
+      const propio = estado.preciosManuales[p.clave];
+      return fichaCosto(
+        p.clave, `${p.nombre}${p.tam ? ` · ${p.tam}` : ''}`,
+        `${p.menu} · ${p.cantidad} pz · se vendió a ${pesos(p.precio, 0)}`,
+        null, propio ?? p.precio, true, sugerirCosto(p.nombre),
+        propio != null ? 'que tú pusiste' : null, p.precio);
+    }).join('')}</div>`
     : a
       ? '<p class="vacio-bloque">Todo el día está costeado. Nada pendiente.</p>'
       : `<p class="vacio-bloque">Aquí aparecen los productos que se vendieron y no tienen costo,
@@ -843,15 +860,21 @@ function pintarCatalogo() {
       const d = precios.get(k);
       const precioReal = d && d.cantidad ? d.venta / d.cantidad : null;
       const deMenu = precioMenu(k, '');
-      const precio = precioReal ?? deMenu ?? preciosExcel.get(k) ?? null;
-      const origen = precioReal ? null : (deMenu != null ? 'menú' : (precio ? 'Excel' : null));
+      const propio = estado.preciosManuales[k];
+      // El de lista es el que se propone; el tuyo, si lo capturaste, manda.
+      const lista = precioReal ?? deMenu ?? preciosExcel.get(k) ?? null;
+      const precio = propio ?? lista;
+      const origen = propio != null ? 'que tú pusiste'
+        : precioReal ? null
+          : deMenu != null ? 'del menú'
+            : lista != null ? 'del Excel' : null;
       const meta = precioReal
-        ? `${d.menu} · ${d.cantidad} pz hoy · se vende a ${pesos(precioReal, 0)}`
-        : precio
-          ? `No se vendió en este día · precio de ${origen} ${pesos(precio, 0)}`
+        ? `${d.menu} · ${d.cantidad} pz hoy · se vendió a ${pesos(precioReal, 0)}`
+        : lista != null
+          ? `No se vendió en este día · precio de ${deMenu != null ? 'menú' : 'Excel'} ${pesos(lista, 0)}`
           : 'Costo capturado · sin precio de venta';
       return fichaCosto(k, k.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()),
-        meta, v, precio, false, null, origen);
+        meta, v, precio, false, null, origen, lista);
     }).join('')}</div>`
     : '<p class="vacio-bloque">Aún no capturas ningún costo a mano.</p>';
 
@@ -892,15 +915,18 @@ function pintarCatalogo() {
       const base = propio ?? r.insumos;
       const insumos = conLeche ? base + r.leches[sel] : base;
       // Mismo orden que el Excel: la comisión entra al bruto y luego todo lleva IVA.
-      // El precio sale del menú; el del Excel solo si el menú no lo trae.
+      // Precio: primero el tuyo, luego el del menú, y al último el del Excel.
       const deMenu = precioMenu(r.base, r.oz ? `${r.oz}oz` : '');
-      const precio = deMenu ?? r.precioExcel;
+      const precioPropio = estado.preciosReceta[r.nombre];
+      const precioLista = deMenu ?? r.precioExcel;
+      const precio = precioPropio ?? precioLista;
       const comision = (precio || 0) * COMISION;
       const costo = (insumos + comision) * (1 + IVA);
       const margen = precio ? (precio - costo) / precio : null;
-      return `<tr${propio != null ? ' class="fila-corregida"' : ''}>
-      <td>${r.nombre}${propio != null
-  ? ` <button class="revertir" data-revertir="${r.nombre}" title="Volver al costo del Excel (${pesos(r.insumos)})">revertir</button>`
+      const corregida = propio != null || precioPropio != null;
+      return `<tr${corregida ? ' class="fila-corregida"' : ''}>
+      <td>${r.nombre}${corregida
+  ? ` <button class="revertir" data-revertir="${r.nombre}" title="Volver a los valores del Excel y del menú">revertir</button>`
   : ''}</td>
       <td class="num"><input class="celda-num" type="number" step="0.01" min="0"
         data-costo-receta="${r.nombre}" value="${propio ?? ''}" placeholder="${r.insumos.toFixed(2)}"></td>
@@ -912,7 +938,10 @@ function pintarCatalogo() {
       <td class="num">${pesos(insumos)}</td>
       <td class="num tenue">${precio ? pesos(comision) : '—'}</td>
       <td class="num fuerte">${pesos(costo)}</td>
-      <td class="num tenue">${precio ? `${pesos(precio, 0)}${deMenu == null ? ' <em class="marca-excel">Excel</em>' : ''}` : '—'}</td>
+      <td class="num"><input class="celda-num${precioPropio != null ? ' celda-propia' : ''}"
+        type="number" step="0.01" min="0" data-precio-receta="${r.nombre}"
+        value="${precioPropio ?? ''}" placeholder="${precioLista != null ? precioLista.toFixed(2) : '—'}"
+        title="${precioLista != null ? `Del ${deMenu != null ? 'menú' : 'Excel'}: ${pesos(precioLista, 0)}` : 'Sin precio de lista'}"></td>
       <td class="num fuerte ${margen != null && margen < 0.25 ? 'malo' : ''}">${
         margen != null ? pct(margen, 0) : '—'}</td>
     </tr>`;
@@ -1123,6 +1152,17 @@ document.addEventListener('change', (e) => {
     // Vaciar el campo devuelve la receta al costo del Excel.
     if (v == null) delete estado.costosReceta[t.dataset.costoReceta];
     else estado.costosReceta[t.dataset.costoReceta] = v;
+  } else if (t.dataset.precioReceta !== undefined) {
+    // Vaciar devuelve al precio del menú.
+    if (v == null) delete estado.preciosReceta[t.dataset.precioReceta];
+    else estado.preciosReceta[t.dataset.precioReceta] = v;
+    guardar(); pintar(); brindis('Precio actualizado');
+    return;
+  } else if (t.dataset.precioManual !== undefined) {
+    if (v == null) delete estado.preciosManuales[t.dataset.precioManual];
+    else estado.preciosManuales[t.dataset.precioManual] = v;
+    guardar(); pintar(); brindis('Precio actualizado');
+    return;
   } else return;
 
   guardar(); pintar(); brindis('Costo actualizado');
@@ -1140,7 +1180,8 @@ document.addEventListener('click', (e) => {
   const rev = e.target.closest('[data-revertir]');
   if (rev) {
     delete estado.costosReceta[rev.dataset.revertir];
-    guardar(); pintar(); brindis('Volvió al costo del Excel');
+    delete estado.preciosReceta[rev.dataset.revertir];
+    guardar(); pintar(); brindis('Volvió al Excel y al menú');
     return;
   }
 

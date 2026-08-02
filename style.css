@@ -366,7 +366,9 @@ code {
   box-shadow: 0 0 0 3px rgba(181,101,43,.14);
 }
 .tabla tbody tr.fila-corregida { background: rgba(181,101,43,.07); }
-.tabla tbody tr.fila-corregida .celda-num { color: var(--ocre); font-weight: 600; border-color: rgba(181,101,43,.35); }
+.tabla tbody tr.fila-corregida .celda-num { border-color: rgba(181,101,43,.35); }
+.tabla tbody tr.fila-corregida .celda-num:not(:placeholder-shown),
+.tabla .celda-num.celda-propia { color: var(--ocre); font-weight: 600; }
 .revertir {
   font-family: var(--sans); font-size: .6rem; letter-spacing: .06em; text-transform: uppercase;
   background: none; border: none; color: var(--ocre); cursor: pointer;
@@ -407,8 +409,10 @@ code {
 .ficha.pendiente { border-color: rgba(163,59,38,.4); background: rgba(163,59,38,.05); }
 .ficha-nombre { font-size: .85rem; font-weight: 500; line-height: 1.3; }
 .ficha-meta { font-size: .7rem; color: var(--tinta-suave); font-family: var(--mono); }
+.ficha-campos { display: flex; flex-wrap: wrap; gap: .5rem .9rem; }
 .ficha-campo { display: flex; align-items: center; gap: .45rem; }
 .ficha-campo label { font-size: .68rem; color: var(--tinta-suave); letter-spacing: .06em; text-transform: uppercase; font-weight: 600; }
+.ficha-campos input { width: 5.2rem; }
 
 input[type="number"], input[type="text"] {
   font-family: var(--mono); font-size: .88rem; color: var(--tinta);
