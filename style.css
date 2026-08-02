@@ -488,6 +488,32 @@ input[type="number"]:focus, input[type="text"]:focus {
 .cargando-detalle { font-size: .8rem; color: var(--tinta-suave); font-family: var(--mono); }
 .cargando-caja .btn { margin-top: .6rem; }
 
+/* Pantalla de acceso */
+.acceso {
+  display: grid; gap: .85rem; width: min(21rem, calc(100vw - 3rem));
+  text-align: center;
+}
+.acceso .cargando-detalle { margin-bottom: .4rem; }
+.acceso-campo { display: grid; gap: .3rem; text-align: left; }
+.acceso-campo span {
+  font-size: .63rem; letter-spacing: .13em; text-transform: uppercase;
+  color: var(--tinta-suave); font-weight: 600;
+}
+.acceso-campo input {
+  font: inherit; font-family: var(--mono); font-size: .9rem; color: var(--tinta);
+  background: var(--papel); border: 1px solid var(--linea); border-radius: var(--r);
+  padding: .55rem .7rem; width: 100%;
+}
+.acceso-campo input:focus {
+  outline: none; border-color: var(--ocre); box-shadow: 0 0 0 3px rgba(181,101,43,.14);
+}
+.acceso .btn { width: 100%; justify-content: center; margin-top: .3rem; }
+.acceso .btn[disabled] { opacity: .6; cursor: default; }
+.acceso-error {
+  font-size: .78rem; color: var(--ladrillo); font-family: var(--mono);
+  background: rgba(163,59,38,.1); border-radius: var(--r); padding: .5rem .6rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }

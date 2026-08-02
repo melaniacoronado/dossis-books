@@ -58,6 +58,9 @@ const estado = {
 // Lo que se persiste, además de los días.
 const AJUSTES = ['costosManuales', 'costosModificadores', 'jarabe', 'costosReceta', 'lecheTabla'];
 
+// Cliente de Supabase, para el login. Lo llena almacenSupabase().
+let SB = null;
+
 /* ── Almacén ──────────────────────────────────────────────────────────
    Dos implementaciones con la misma interfaz. Si hay credenciales de
    Supabase se usa la nube; si no, el navegador. Así la app sigue
@@ -96,6 +99,7 @@ function almacenSupabase(cfg) {
   const sb = window.supabase.createClient(cfg.url, cfg.anonKey);
   const perfil = cfg.perfil || 'dossis';
   const revisar = ({ error }) => { if (error) throw new Error(error.message); };
+  SB = sb;
 
   // Una línea de venta en la base -> los 9 campos que usa la app.
   const aFila = (v) => [v.fecha, v.hora || '', v.folio || '', v.item || '',
@@ -1039,6 +1043,7 @@ $('#desplegable').addEventListener('click', (e) => {
   const acc = e.target.dataset.accion;
   if (acc === 'exportar') exportarRespaldo();
   if (acc === 'importar') $('#archivo-respaldo').click();
+  if (acc === 'salir') cerrarSesion();
   if (acc === 'borrar' && confirm('¿Borrar todos los días y costos capturados? No se puede deshacer.')) {
     localStorage.removeItem(LLAVE);
     DB.borrarTodo()
@@ -1162,11 +1167,81 @@ document.addEventListener('click', (e) => {
   if (irDia) { estado.diaActivo = irDia.dataset.irDia; pintar(); irA('dia'); }
 });
 
+/* ─────────────────────────── Sesión ─────────────────────────── */
+
+/** Muestra la pantalla de acceso y se resuelve cuando entras. */
+function pedirSesion() {
+  return new Promise((listo) => {
+    const velo = $('#cargando');
+    velo.innerHTML = `
+      <form class="acceso" id="form-acceso">
+        <p class="cargando-titulo">Dossis Books</p>
+        <p class="cargando-detalle">Inicia sesión para ver tus números</p>
+        <label class="acceso-campo">
+          <span>Correo</span>
+          <input type="email" id="acceso-correo" autocomplete="username" required>
+        </label>
+        <label class="acceso-campo">
+          <span>Contraseña</span>
+          <input type="password" id="acceso-clave" autocomplete="current-password" required>
+        </label>
+        <button class="btn btn-solido" type="submit" id="acceso-btn">Entrar</button>
+        <p class="acceso-error" id="acceso-error" hidden></p>
+      </form>`;
+
+    const form = $('#form-acceso');
+    const err = $('#acceso-error');
+    const btn = $('#acceso-btn');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      btn.disabled = true;
+      btn.textContent = 'Entrando…';
+
+      const { error } = await SB.auth.signInWithPassword({
+        email: $('#acceso-correo').value.trim(),
+        password: $('#acceso-clave').value,
+      });
+
+      if (error) {
+        err.textContent = /invalid login/i.test(error.message)
+          ? 'Correo o contraseña incorrectos.'
+          : error.message;
+        err.hidden = false;
+        btn.disabled = false;
+        btn.textContent = 'Entrar';
+        return;
+      }
+
+      velo.innerHTML = `<div class="cargando-caja">
+        <p class="cargando-titulo">Dossis Books</p>
+        <p class="cargando-detalle">Trayendo tus datos…</p>
+      </div>`;
+      listo();
+    });
+
+    $('#acceso-correo').focus();
+  });
+}
+
+async function cerrarSesion() {
+  if (SB) await SB.auth.signOut();
+  location.reload();
+}
+
 /* ─────────────────────────── Arranque ─────────────────────────── */
 
 (async () => {
   const velo = $('#cargando');
   try {
+    // Con base en la nube hay que tener sesión antes de pedir nada.
+    if (DB.nube) {
+      const { data } = await SB.auth.getSession();
+      if (!data.session) await pedirSesion();
+      $('#btn-salir').hidden = false;
+    }
+
     const leido = await cargar();
 
     // La primera vez con base en la nube, sube lo que ya estaba en este navegador.
