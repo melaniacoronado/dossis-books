@@ -30,6 +30,7 @@
     <button class="pestana" data-vista="productos">Productos</button>
     <button class="pestana" data-vista="catalogo">Catálogo</button>
     <button class="pestana" data-vista="historico">Histórico</button>
+    <button class="pestana" data-vista="gastos">Gastos</button>
   </nav>
 
   <div class="acciones">
@@ -103,6 +104,8 @@
     </section>
 
     <section class="aviso" id="aviso-cobertura" hidden></section>
+
+    <section class="equilibrio" id="bloque-equilibrio" hidden></section>
 
     <div class="rejilla-dos">
       <section class="bloque">
@@ -206,6 +209,31 @@
         <thead><tr><th>Fecha</th><th class="num">Tickets</th><th class="num">Venta</th><th class="num">Costo</th><th class="num">Utilidad</th><th class="num">Margen</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
+    </div>
+  </section>
+</main>
+
+<!-- ──────────────────────────  GASTOS FIJOS  ────────────────────────── -->
+<main class="vista" id="vista-gastos">
+  <section class="bloque">
+    <h3 class="titulo-bloque">Gastos fijos <span class="sub">lo que pagas vendas o no vendas</span></h3>
+    <p class="nota">
+      Renta, nómina, luz, contador. Todo lo que sale cada mes sin depender de cuánto vendiste.
+      Con esto la app calcula <b>cuánto necesitas vender al día</b> para no perder dinero.
+    </p>
+
+    <div class="rejilla-gastos">
+      <div>
+        <div id="lista-gastos" class="partidas"></div>
+        <button class="btn" data-agregar-partida="1">+ Agregar partida</button>
+
+        <div class="campo-dias">
+          <label for="dias-abierto">Días que abres al mes</label>
+          <input type="number" step="1" min="1" max="31" id="dias-abierto" data-dias-abierto="1">
+        </div>
+      </div>
+
+      <aside class="resumen-equilibrio" id="resumen-equilibrio"></aside>
     </div>
   </section>
 </main>

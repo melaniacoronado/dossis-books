@@ -55,6 +55,8 @@ const estado = {
   ocultos: {},               // clave -> true. Productos y modificadores que borraste
                              // del catálogo. Hace falta recordarlos: si no, el
                              // sembrado del Excel los volvería a meter en cada carga.
+  gastosFijos: null,         // { partidas: [{nombre, monto}], diasAbierto }. En null
+                             // significa "nunca configurado": se siembra al arrancar.
   diaActivo: null,
   filtroMenu: 'todos',
   orden: { col: 'utilidad', asc: false },
@@ -62,7 +64,21 @@ const estado = {
 
 // Lo que se persiste, además de los días.
 const AJUSTES = ['costosManuales', 'costosModificadores', 'jarabe', 'costosReceta',
-  'preciosReceta', 'preciosManuales', 'lecheTabla', 'ocultos'];
+  'preciosReceta', 'preciosManuales', 'lecheTabla', 'ocultos', 'gastosFijos'];
+
+// Punto de partida cuando nunca has configurado tus gastos. Van en cero para
+// que sean un formulario a llenar, no una cifra inventada.
+const GASTOS_INICIALES = {
+  partidas: [
+    { nombre: 'Renta', monto: 0 },
+    { nombre: 'Nómina', monto: 0 },
+    { nombre: 'Luz', monto: 0 },
+    { nombre: 'Agua', monto: 0 },
+    { nombre: 'Internet y teléfono', monto: 0 },
+    { nombre: 'Contador', monto: 0 },
+  ],
+  diasAbierto: 25,
+};
 
 // Cliente de Supabase, para el login. Lo llena almacenSupabase().
 let SB = null;
@@ -242,6 +258,9 @@ async function cargar() {
     preciosManuales: g.preciosManuales || {},
     lecheTabla: g.lecheTabla || {},
     ocultos: g.ocultos || {},
+    // Solo se siembra la primera vez. Si ya lo configuraste y borraste todo,
+    // se respeta que esté vacío.
+    gastosFijos: g.gastosFijos || JSON.parse(JSON.stringify(GASTOS_INICIALES)),
   });
 
   sembrarBase();
@@ -581,6 +600,41 @@ function costear(fila) {
   return linea;
 }
 
+/* ─────────────────────────── Punto de equilibrio ─────────────────────────── */
+
+const gastos = () => estado.gastosFijos || { partidas: [], diasAbierto: 25 };
+
+const totalGastosFijos = () =>
+  gastos().partidas.reduce((s, p) => s + (Number(p.monto) || 0), 0);
+
+/**
+ * Cuánto tienes que vender para cubrir los gastos fijos.
+ *
+ * Usa tu margen REAL medido, no uno supuesto: si tu margen baja, la meta sube.
+ * Ese margen sale de la venta costeada, así que cuando falta costear mucho del
+ * día el número es menos confiable — por eso se devuelve la cobertura.
+ */
+function puntoEquilibrio() {
+  const fijos = totalGastosFijos();
+  const dias = Number(gastos().diasAbierto) || 0;
+
+  let venta = 0, costeada = 0, utilidad = 0;
+  for (const iso of Object.keys(estado.dias)) {
+    const a = analizar(iso);
+    venta += a.venta; costeada += a.ventaCosteada; utilidad += a.utilidad;
+  }
+  const margen = costeada ? utilidad / costeada : 0;
+
+  return {
+    fijos, dias, margen,
+    cobertura: venta ? costeada / venta : 0,
+    diasMedidos: Object.keys(estado.dias).length,
+    listo: fijos > 0 && dias > 0 && margen > 0,
+    mensual: margen > 0 ? fijos / margen : null,
+    diario: margen > 0 && dias > 0 ? fijos / margen / dias : null,
+  };
+}
+
 /* ─────────────────────────── Agregación ─────────────────────────── */
 
 function analizar(iso) {
@@ -696,6 +750,40 @@ function pintarDia() {
     aviso.innerHTML = `${partes.join(' y ')}. Quedan fuera del margen hasta que los captures en <a data-ir="catalogo">Catálogo</a>.`;
     aviso.hidden = false;
   } else aviso.hidden = true;
+
+  // ¿El día alcanzó para pagar los gastos fijos?
+  const pe = puntoEquilibrio();
+  const bloque = $('#bloque-equilibrio');
+  bloque.hidden = !pe.listo;
+  if (pe.listo) {
+    const avance = a.venta / pe.diario;
+    const falta = pe.diario - a.venta;
+    const cubierto = falta <= 0;
+    // Cuánto de los gastos fijos del día pagó lo que vendiste.
+    const fijosDelDia = pe.fijos / pe.dias;
+    const aporte = a.venta * pe.margen;
+
+    bloque.className = `equilibrio ${cubierto ? 'logrado' : 'corto'}`;
+    bloque.innerHTML = `
+      <div class="equilibrio-fila">
+        <div>
+          <p class="etiqueta">Punto de equilibrio del día</p>
+          <p class="equilibrio-titular">${cubierto
+    ? `Cubriste el día y sobraron ${pesos(-falta * pe.margen, 0)}`
+    : `Te faltaron ${pesos(falta, 0)} de venta`}</p>
+          <p class="equilibrio-detalle">
+            Vendiste <strong>${pesos(a.venta, 0)}</strong> de los
+            <strong>${pesos(pe.diario, 0)}</strong> que necesitas para pagar
+            ${pesos(fijosDelDia, 0)} de gastos fijos diarios.
+            Lo vendido aportó <strong>${pesos(aporte, 0)}</strong>.
+          </p>
+        </div>
+        <p class="equilibrio-pct ${cubierto ? '' : 'corto'}">${pct(avance, 0)}</p>
+      </div>
+      <div class="equilibrio-pista">
+        <span class="equilibrio-relleno" style="width:${Math.min(100, avance * 100).toFixed(1)}%"></span>
+      </div>`;
+  }
 
   // Barras por categoría
   const menus = a.porMenu.filter((m) => m.utilidad !== 0 || m.sinCosto).sort((x, y) => y.utilidad - x.utilidad);
@@ -1017,8 +1105,54 @@ function pintarHistorico() {
 
 /* ─────────────────────────── Navegación ─────────────────────────── */
 
+/* ─────────────────────────── Render: gastos fijos ─────────────────────────── */
+
+function pintarGastos() {
+  const g = gastos();
+
+  $('#lista-gastos').innerHTML = g.partidas.length
+    ? g.partidas.map((p, i) => `<div class="partida">
+        <input type="text" class="partida-nombre" data-partida-nombre="${i}"
+          value="${(p.nombre || '').replace(/"/g, '&quot;')}" placeholder="Concepto">
+        <input type="number" step="1" min="0" class="partida-monto" data-partida-monto="${i}"
+          value="${p.monto || ''}" placeholder="0">
+        <button class="borrar-ficha" data-borrar-partida="${i}" title="Quitar partida">×</button>
+      </div>`).join('')
+    : '<p class="vacio-bloque">Sin partidas. Agrega al menos una para calcular tu punto de equilibrio.</p>';
+
+  $('#dias-abierto').value = g.diasAbierto ?? '';
+
+  const pe = puntoEquilibrio();
+  const caja = $('#resumen-equilibrio');
+
+  if (!pe.listo) {
+    const falta = !pe.fijos ? 'Captura tus gastos fijos'
+      : !pe.dias ? 'Dime cuántos días abres al mes'
+        : 'Carga al menos un día de ventas para medir tu margen';
+    caja.innerHTML = `<p class="etiqueta">Punto de equilibrio</p>
+      <p class="equilibrio-vacio">${falta} y aquí te digo cuánto necesitas vender al día.</p>`;
+    return;
+  }
+
+  caja.innerHTML = `
+    <p class="etiqueta">Necesitas vender</p>
+    <p class="equilibrio-cifra">${pesos(pe.diario, 0)}<small>al día</small></p>
+    <p class="equilibrio-mes">${pesos(pe.mensual, 0)} al mes · ${pe.dias} días abiertos</p>
+    <div class="equilibrio-cuentas">
+      <div class="desglose-fila"><span>Gastos fijos al mes</span><span>${pesos(pe.fijos, 0)}</span></div>
+      <div class="desglose-fila"><span>Tu margen real medido</span><span>${pct(pe.margen, 1)}</span></div>
+      <div class="desglose-fila tenue"><span>Medido sobre</span><span>${pe.diasMedidos} ${pe.diasMedidos === 1 ? 'día' : 'días'}</span></div>
+    </div>
+    <p class="equilibrio-nota">
+      Cada peso que vendes deja ${pct(pe.margen, 0)} para pagar la renta.
+      Por eso necesitas ${pesos(pe.mensual, 0)} de venta para cubrir ${pesos(pe.fijos, 0)} de gastos.
+      ${pe.cobertura < 0.9 ? `<br><br><b>Ojo:</b> solo el ${pct(pe.cobertura, 0)} de tu venta está costeada,
+      así que el margen — y esta meta — todavía pueden moverse.` : ''}
+    </p>`;
+}
+
 function pintar() {
-  pintarDia(); pintarProductos(); pintarCatalogo(); pintarHistorico();
+  pintarDia(); pintarProductos(); pintarCatalogo(); pintarHistorico(); pintarGastos();
 }
 
 function irA(vista) {
@@ -1164,6 +1298,20 @@ $('#filtros-menu').addEventListener('click', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
 
+  // Gastos fijos
+  if (t.dataset.partidaNombre !== undefined) {
+    gastos().partidas[t.dataset.partidaNombre].nombre = t.value;
+    guardar(); pintarGastos(); return;
+  }
+  if (t.dataset.partidaMonto !== undefined) {
+    gastos().partidas[t.dataset.partidaMonto].monto = t.value === '' ? 0 : Number(t.value);
+    guardar(); pintar(); brindis('Gastos actualizados'); return;
+  }
+  if (t.dataset.diasAbierto !== undefined) {
+    gastos().diasAbierto = Math.max(1, Math.min(31, Number(t.value) || 1));
+    guardar(); pintar(); brindis('Gastos actualizados'); return;
+  }
+
   // La leche de la tabla de recetas es solo para consultar: no toca el margen del día.
   if (t.dataset.lecheReceta !== undefined) {
     estado.lecheTabla[t.dataset.lecheReceta] = t.value;
@@ -1210,6 +1358,21 @@ document.addEventListener('click', (e) => {
   if (sug) {
     estado.costosManuales[sug.dataset.sugerir] = Number(sug.dataset.valor);
     guardar(); pintar(); brindis('Costo aplicado');
+    return;
+  }
+
+  if (e.target.closest('[data-agregar-partida]')) {
+    gastos().partidas.push({ nombre: '', monto: 0 });
+    guardar(); pintarGastos();
+    const campos = $$('#lista-gastos .partida-nombre');
+    if (campos.length) campos[campos.length - 1].focus();
+    return;
+  }
+
+  const quitarPartida = e.target.closest('[data-borrar-partida]');
+  if (quitarPartida) {
+    gastos().partidas.splice(Number(quitarPartida.dataset.borrarPartida), 1);
+    guardar(); pintar(); brindis('Partida quitada');
     return;
   }
 
