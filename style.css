@@ -409,6 +409,29 @@ code {
 .ficha.pendiente { border-color: rgba(163,59,38,.4); background: rgba(163,59,38,.05); }
 .ficha-nombre { font-size: .85rem; font-weight: 500; line-height: 1.3; }
 .ficha-meta { font-size: .7rem; color: var(--tinta-suave); font-family: var(--mono); }
+/* Quitar del catálogo */
+.ficha-nombre { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.borrar-ficha {
+  flex: none; background: none; border: none; cursor: pointer; line-height: 1;
+  font-family: var(--sans); font-size: 1.05rem; color: var(--tinta-suave);
+  border-radius: 3px; opacity: 0; transition: opacity .14s, color .14s, background .14s;
+  /* Chico a la vista, pero con área suficiente para el dedo. */
+  min-width: 2.4rem; min-height: 2.4rem; margin: -.7rem -.6rem -.7rem 0;
+  display: grid; place-items: center;
+}
+.ficha:hover .borrar-ficha, .borrar-ficha:focus-visible { opacity: 1; }
+.borrar-ficha:hover { color: var(--ladrillo); background: rgba(163,59,38,.1); }
+.borrar-ficha:focus-visible { outline: 2px solid var(--ocre); outline-offset: -2px; }
+/* En pantallas táctiles no hay hover, así que siempre se ve. */
+@media (hover: none) { .borrar-ficha { opacity: .55; } }
+
+.ocultos { display: flex; flex-wrap: wrap; gap: .35rem; }
+.pastilla-oculto {
+  font-size: .72rem; font-family: var(--mono); color: var(--tinta-suave);
+  background: rgba(25,18,16,.05); border: 1px solid var(--linea-tenue);
+  border-radius: 2px; padding: .18rem .45rem;
+}
+
 .ficha-campos { display: flex; flex-wrap: wrap; gap: .5rem .9rem; }
 .ficha-campo { display: flex; align-items: center; gap: .45rem; }
 .ficha-campo label { font-size: .68rem; color: var(--tinta-suave); letter-spacing: .06em; text-transform: uppercase; font-weight: 600; }

@@ -159,7 +159,18 @@
 
   <section class="bloque">
     <h3 class="titulo-bloque">Costos capturados a mano <span class="sub">pan, alimentos, reventa</span></h3>
+    <p class="nota">Usa la <b>×</b> de cada ficha para quitar del catálogo lo que ya no vendes.</p>
     <div id="lista-manuales"></div>
+  </section>
+
+  <section class="bloque" id="bloque-ocultos" hidden>
+    <h3 class="titulo-bloque">Quitados del catálogo <span class="sub" id="conteo-ocultos"></span></h3>
+    <p class="nota">
+      No se vuelven a sembrar desde el Excel. Si alguno se vuelve a vender, reaparece en
+      <em>Falta costear</em> para que lo costees.
+      <button class="revertir" data-restaurar="1">restaurar todos</button>
+    </p>
+    <div id="lista-ocultos" class="ocultos"></div>
   </section>
 
   <section class="bloque">

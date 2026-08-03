@@ -52,6 +52,9 @@ const estado = {
   preciosReceta: {},         // nombre de receta -> precio de lista corregido (pisa al menú)
   preciosManuales: {},       // clave de producto -> precio de lista corregido
   lecheTabla: {},            // nombre de receta -> leche elegida en la tabla de Catálogo
+  ocultos: {},               // clave -> true. Productos y modificadores que borraste
+                             // del catálogo. Hace falta recordarlos: si no, el
+                             // sembrado del Excel los volvería a meter en cada carga.
   diaActivo: null,
   filtroMenu: 'todos',
   orden: { col: 'utilidad', asc: false },
@@ -59,7 +62,7 @@ const estado = {
 
 // Lo que se persiste, además de los días.
 const AJUSTES = ['costosManuales', 'costosModificadores', 'jarabe', 'costosReceta',
-  'preciosReceta', 'preciosManuales', 'lecheTabla'];
+  'preciosReceta', 'preciosManuales', 'lecheTabla', 'ocultos'];
 
 // Cliente de Supabase, para el login. Lo llena almacenSupabase().
 let SB = null;
@@ -196,13 +199,27 @@ async function guardarYa() {
 
 function sembrarBase() {
   // El pan dulce ya viene costeado en el Excel: siembra los que falten.
+  // Los que borraste del catálogo se respetan y no vuelven.
   for (const [nombre, d] of Object.entries(CAT.pan)) {
     const k = normalizar(nombre);
-    if (!(k in estado.costosManuales)) estado.costosManuales[k] = d.costo;
+    if (!(k in estado.costosManuales) && !estado.ocultos[k]) estado.costosManuales[k] = d.costo;
   }
   for (const [k, v] of Object.entries(MODIFICADORES_BASE)) {
-    if (!(k in estado.costosModificadores)) estado.costosModificadores[k] = v;
+    if (!(k in estado.costosModificadores) && !estado.ocultos[k]) estado.costosModificadores[k] = v;
   }
+}
+
+/** Borra un producto o modificador del catálogo. Se puede restaurar. */
+function ocultar(clave) {
+  estado.ocultos[clave] = true;
+  delete estado.costosManuales[clave];
+  delete estado.costosModificadores[clave];
+  delete estado.preciosManuales[clave];
+}
+
+function restaurarOcultos() {
+  estado.ocultos = {};
+  sembrarBase();
 }
 
 async function cargar() {
@@ -224,6 +241,7 @@ async function cargar() {
     preciosReceta: g.preciosReceta || {},
     preciosManuales: g.preciosManuales || {},
     lecheTabla: g.lecheTabla || {},
+    ocultos: g.ocultos || {},
   });
 
   sembrarBase();
@@ -783,7 +801,8 @@ function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, o
     `<div class="desglose-fila ${clase}"><span>${etiqueta}</span><span>${pesos(monto)}</span></div>`;
 
   return `<div class="ficha${pendiente ? ' pendiente' : ''}">
-    <div class="ficha-nombre">${nombre}</div>
+    <div class="ficha-nombre">${nombre}${pendiente ? '' :
+    `<button class="borrar-ficha" data-ocultar="${clave}" title="Quitar del catálogo">×</button>`}</div>
     <div class="ficha-meta">${meta}</div>
     <div class="ficha-campos">
       <div class="ficha-campo">
@@ -878,15 +897,29 @@ function pintarCatalogo() {
     }).join('')}</div>`
     : '<p class="vacio-bloque">Aún no capturas ningún costo a mano.</p>';
 
+  // Lo que borraste del catálogo, por si te arrepientes.
+  const ocultos = Object.keys(estado.ocultos);
+  $('#bloque-ocultos').hidden = !ocultos.length;
+  if (ocultos.length) {
+    $('#lista-ocultos').innerHTML = ocultos.sort()
+      .map((k) => `<span class="pastilla-oculto">${k.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())}</span>`)
+      .join('');
+    $('#conteo-ocultos').textContent = ocultos.length === 1
+      ? '1 producto quitado del catálogo'
+      : `${ocultos.length} productos quitados del catálogo`;
+  }
+
   // Modificadores
   const vistos = new Set(Object.keys(estado.costosModificadores));
   if (a) a.modsFaltantes.forEach((m) => vistos.add(m));
+  for (const k of vistos) if (estado.ocultos[k]) vistos.delete(k);
   $('#lista-modificadores').innerHTML = `
     <div class="fichas">
       ${[...vistos].sort().map((k) => {
     const v = estado.costosModificadores[k];
     return `<div class="ficha${v == null ? ' pendiente' : ''}">
-          <div class="ficha-nombre">${k.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())}</div>
+          <div class="ficha-nombre">${k.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())}<button
+            class="borrar-ficha" data-ocultar="${k}" title="Quitar del catálogo">×</button></div>
           <div class="ficha-campo">
             <label>Costo</label>
             <input type="number" step="0.01" min="0" data-costo-mod="${k}" value="${v ?? ''}" placeholder="0.00">
@@ -1141,9 +1174,12 @@ document.addEventListener('change', (e) => {
   const v = t.value === '' ? null : Number(t.value);
 
   if (t.dataset.costoManual !== undefined) {
+    // Capturarle costo a algo que habías borrado lo trae de vuelta.
+    delete estado.ocultos[t.dataset.costoManual];
     if (v == null) delete estado.costosManuales[t.dataset.costoManual];
     else estado.costosManuales[t.dataset.costoManual] = v;
   } else if (t.dataset.costoMod !== undefined) {
+    delete estado.ocultos[t.dataset.costoMod];
     if (v == null) delete estado.costosModificadores[t.dataset.costoMod];
     else estado.costosModificadores[t.dataset.costoMod] = v;
   } else if (t.dataset.jarabe !== undefined) {
@@ -1174,6 +1210,19 @@ document.addEventListener('click', (e) => {
   if (sug) {
     estado.costosManuales[sug.dataset.sugerir] = Number(sug.dataset.valor);
     guardar(); pintar(); brindis('Costo aplicado');
+    return;
+  }
+
+  const ocultar1 = e.target.closest('[data-ocultar]');
+  if (ocultar1) {
+    ocultar(ocultar1.dataset.ocultar);
+    guardar(); pintar(); brindis('Quitado del catálogo');
+    return;
+  }
+
+  if (e.target.closest('[data-restaurar]')) {
+    restaurarOcultos();
+    guardar(); pintar(); brindis('Restaurados');
     return;
   }
 
