@@ -31,6 +31,12 @@ const fechaLarga = (iso) => {
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 
+const fechaCorta = (iso) => {
+  const [a, m, d] = iso.split('-').map(Number);
+  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
+    .format(new Date(a, m - 1, d));
+};
+
 function brindis(texto) {
   const el = $('#brindis');
   el.textContent = texto;
@@ -57,6 +63,7 @@ const estado = {
                              // sembrado del Excel los volvería a meter en cada carga.
   gastosFijos: null,         // { partidas: [{nombre, monto}], diasAbierto }. En null
                              // significa "nunca configurado": se siembra al arrancar.
+  margenObjetivo: 0.25,      // debajo de esto, un producto sale como alerta
   diaActivo: null,
   filtroMenu: 'todos',
   orden: { col: 'utilidad', asc: false },
@@ -64,7 +71,7 @@ const estado = {
 
 // Lo que se persiste, además de los días.
 const AJUSTES = ['costosManuales', 'costosModificadores', 'jarabe', 'costosReceta',
-  'preciosReceta', 'preciosManuales', 'lecheTabla', 'ocultos', 'gastosFijos'];
+  'preciosReceta', 'preciosManuales', 'lecheTabla', 'ocultos', 'gastosFijos', 'margenObjetivo'];
 
 // Punto de partida cuando nunca has configurado tus gastos. Van en cero para
 // que sean un formulario a llenar, no una cifra inventada.
@@ -261,6 +268,7 @@ async function cargar() {
     // Solo se siembra la primera vez. Si ya lo configuraste y borraste todo,
     // se respeta que esté vacío.
     gastosFijos: g.gastosFijos || JSON.parse(JSON.stringify(GASTOS_INICIALES)),
+    margenObjetivo: g.margenObjetivo ?? 0.25,
   });
 
   sembrarBase();
@@ -696,6 +704,246 @@ function analizar(iso) {
   };
 }
 
+/* ─────────────────────────── Señales: alertas y tendencias ─────────────────────────── */
+
+/** Todos los días cargados, del más viejo al más nuevo, ya analizados. */
+const diasAnalizados = () => Object.keys(estado.dias).sort().map(analizar);
+
+/**
+ * Cosas que merecen tu atención, ordenadas por dinero en juego.
+ *
+ * Cada alerta lleva el monto que representa para poder priorizarlas: no es lo
+ * mismo un pan al 15% que se vende 1 vez al mes, que $1,350 sin costear.
+ */
+function alertas() {
+  const dias = diasAnalizados();
+  const out = [];
+  if (!dias.length) return out;
+
+  const objetivo = estado.margenObjetivo ?? 0.25;
+  const pe = puntoEquilibrio();
+
+  // ── Días que no cubrieron los gastos fijos
+  if (pe.listo) {
+    const cortos = dias.filter((d) => d.venta < pe.diario);
+    if (cortos.length) {
+      const falta = cortos.reduce((s, d) => s + (pe.diario - d.venta), 0);
+      out.push({
+        nivel: 'alto', tipo: 'equilibrio',
+        titulo: dias.length === 1
+          ? 'El día cargado no cubrió los gastos fijos'
+          : cortos.length === dias.length
+            ? `Ninguno de tus ${dias.length} días cubrió los gastos fijos`
+            : `${cortos.length} de ${dias.length} días no cubrieron gastos fijos`,
+        detalle: `Necesitas ${pesos(pe.diario, 0)} de venta al día. Sumando esos días te faltaron ${pesos(falta, 0)}.`,
+        monto: falta, ir: 'gastos',
+      });
+    }
+  }
+
+  // ── Venta sin costear: no es que pierdas, es que no sabes
+  const sinCostear = dias.reduce((s, d) => s + (d.venta - d.ventaCosteada), 0);
+  if (sinCostear > 0) {
+    const prods = new Map();
+    for (const d of dias) for (const p of d.pendientes) {
+      prods.set(p.clave, (prods.get(p.clave) || 0) + p.venta);
+    }
+    out.push({
+      nivel: sinCostear / dias.reduce((s, d) => s + d.venta, 0) > 0.15 ? 'alto' : 'medio',
+      tipo: 'sin-costo',
+      titulo: `${prods.size} productos sin costo, ${pesos(sinCostear, 0)} de venta`,
+      detalle: 'Quedan fuera del margen, así que tu utilidad real puede ser distinta a la que ves.',
+      monto: sinCostear, ir: 'catalogo',
+    });
+  }
+
+  // ── Productos por debajo de tu margen objetivo
+  const porProducto = new Map();
+  for (const d of dias) {
+    for (const l of d.lineas) {
+      if (l.estado === 'sin-costo' || !l.venta) continue;
+      const k = `${l.nombre}${l.tam ? ` · ${l.tam}` : ''}`;
+      const e = porProducto.get(k) || { nombre: k, venta: 0, utilidad: 0, piezas: 0, dias: new Set() };
+      e.venta += l.venta; e.utilidad += l.utilidad; e.piezas += l.cantidad; e.dias.add(d.iso);
+      porProducto.set(k, e);
+    }
+  }
+  const bajos = [...porProducto.values()]
+    .map((p) => ({ ...p, margen: p.utilidad / p.venta }))
+    .filter((p) => p.margen < objetivo)
+    .sort((a, b) => b.venta - a.venta);
+  if (bajos.length) {
+    const venta = bajos.reduce((s, p) => s + p.venta, 0);
+    out.push({
+      nivel: 'medio', tipo: 'margen-bajo',
+      titulo: `${bajos.length} producto${bajos.length > 1 ? 's' : ''} debajo del ${pct(objetivo, 0)} de margen`,
+      detalle: bajos.slice(0, 4).map((p) => `${p.nombre} (${pct(p.margen, 0)})`).join(' · ')
+        + (bajos.length > 4 ? ` y ${bajos.length - 4} más` : ''),
+      monto: venta, ir: 'productos',
+    });
+  }
+
+  // ── Cortesías y ventas en cero
+  const gratis = [];
+  for (const d of dias) for (const l of d.lineas) {
+    if (l.venta === 0 && l.cantidad > 0) gratis.push({ ...l, iso: d.iso });
+  }
+  if (gratis.length) {
+    const costo = gratis.reduce((s, l) => s + (l.estado === 'sin-costo' ? 0 : l.costo), 0);
+    out.push({
+      nivel: 'medio', tipo: 'cortesias',
+      titulo: `${gratis.length} venta${gratis.length > 1 ? 's' : ''} cobrada${gratis.length > 1 ? 's' : ''} en $0`,
+      detalle: gratis.slice(0, 3).map((l) =>
+        `${fechaCorta(l.iso)}: ${l.nombre}${l.tam ? ` ${l.tam}` : ''} · folio ${l.folio}${l.empleado ? ` · ${l.empleado}` : ''}`).join(' · ')
+        + (gratis.length > 3 ? ` y ${gratis.length - 3} más` : '')
+        + (costo ? `. Te costaron ${pesos(costo, 0)} de insumos.` : ''),
+      monto: costo, ir: 'productos',
+    });
+  }
+
+  // ── Modificadores sin costo definido
+  const mods = new Set();
+  for (const d of dias) d.modsFaltantes.forEach((m) => mods.add(m));
+  if (mods.size) {
+    out.push({
+      nivel: 'bajo', tipo: 'modificadores',
+      titulo: `${mods.size} modificador${mods.size > 1 ? 'es' : ''} sin costo`,
+      detalle: [...mods].map((m) => m.toLowerCase()).join(', ') + '. No suman al costo, así que el margen sale inflado.',
+      monto: 0, ir: 'catalogo',
+    });
+  }
+
+  // ── Lo cobrado no coincide con el precio de lista
+  const desfases = new Map();
+  for (const d of dias) {
+    for (const l of d.lineas) {
+      const lista = precioMenu(l.nombre, l.tam);
+      if (lista == null || !l.precioUnitario) continue;
+      // Los modificadores suben el precio legítimamente; solo miramos cobros por DEBAJO.
+      if (l.precioUnitario >= lista - 0.5) continue;
+      const k = `${l.nombre}${l.tam ? ` · ${l.tam}` : ''}`;
+      const e = desfases.get(k) || { nombre: k, lista, cobrado: l.precioUnitario, veces: 0, perdido: 0 };
+      e.veces += l.cantidad; e.perdido += (lista - l.precioUnitario) * l.cantidad;
+      e.cobrado = Math.min(e.cobrado, l.precioUnitario);
+      desfases.set(k, e);
+    }
+  }
+  if (desfases.size) {
+    const lista = [...desfases.values()].sort((a, b) => b.perdido - a.perdido);
+    const total = lista.reduce((s, p) => s + p.perdido, 0);
+    out.push({
+      nivel: 'medio', tipo: 'precios',
+      titulo: `${lista.length} producto${lista.length > 1 ? 's se cobraron' : ' se cobró'} abajo del precio de lista`,
+      detalle: lista.slice(0, 3).map((p) =>
+        `${p.nombre}: ${pesos(p.cobrado, 0)} en vez de ${pesos(p.lista, 0)}`).join(' · ')
+        + (lista.length > 3 ? ` y ${lista.length - 3} más` : '')
+        + `. Son ${pesos(total, 0)} de diferencia — descuentos, o la caja no está al día con el menú.`,
+      monto: total, ir: 'catalogo',
+    });
+  }
+
+  // ── Productos cuyo margen viene cayendo (necesita al menos 2 días)
+  if (dias.length >= 2) {
+    const mitad = Math.floor(dias.length / 2);
+    const margenEn = (subset) => {
+      const m = new Map();
+      for (const d of subset) for (const l of d.lineas) {
+        if (l.estado === 'sin-costo' || !l.venta) continue;
+        const k = `${l.nombre}${l.tam ? ` · ${l.tam}` : ''}`;
+        const e = m.get(k) || { venta: 0, utilidad: 0 };
+        e.venta += l.venta; e.utilidad += l.utilidad;
+        m.set(k, e);
+      }
+      return m;
+    };
+    const antes = margenEn(dias.slice(0, mitad));
+    const ahora = margenEn(dias.slice(mitad));
+    const caidas = [];
+    for (const [k, b] of ahora) {
+      const a = antes.get(k);
+      if (!a || a.venta < 100 || b.venta < 100) continue;
+      const ma = a.utilidad / a.venta, mb = b.utilidad / b.venta;
+      if (ma - mb >= 0.05) caidas.push({ nombre: k, de: ma, a: mb, venta: b.venta });
+    }
+    if (caidas.length) {
+      caidas.sort((x, y) => (y.de - y.a) - (x.de - x.a));
+      out.push({
+        nivel: 'medio', tipo: 'caida',
+        titulo: `${caidas.length} producto${caidas.length > 1 ? 's' : ''} perdiendo margen`,
+        detalle: caidas.slice(0, 3).map((c) =>
+          `${c.nombre}: de ${pct(c.de, 0)} a ${pct(c.a, 0)}`).join(' · '),
+        monto: caidas.reduce((s, c) => s + c.venta * (c.de - c.a), 0), ir: 'productos',
+      });
+    }
+  }
+
+  const orden = { alto: 0, medio: 1, bajo: 2 };
+  return out.sort((a, b) => orden[a.nivel] - orden[b.nivel] || b.monto - a.monto);
+}
+
+/** Comparación entre la primera y la segunda mitad de los días cargados. */
+function tendencias() {
+  const dias = diasAnalizados();
+  if (dias.length < 2) return { suficiente: false, dias: dias.length };
+
+  const pe = puntoEquilibrio();
+  const resumen = dias.map((d) => ({
+    iso: d.iso, venta: d.venta, utilidad: d.utilidad, margen: d.margen,
+    cubrio: pe.listo ? d.venta >= pe.diario : null,
+  }));
+
+  const mitad = Math.floor(dias.length / 2);
+  const bloque = (sub) => {
+    const venta = sub.reduce((s, d) => s + d.venta, 0);
+    const costeada = sub.reduce((s, d) => s + d.ventaCosteada, 0);
+    const utilidad = sub.reduce((s, d) => s + d.utilidad, 0);
+    return {
+      dias: sub.length, venta, utilidad,
+      ventaDia: venta / sub.length,
+      margen: costeada ? utilidad / costeada : 0,
+    };
+  };
+  const antes = bloque(dias.slice(0, mitad));
+  const ahora = bloque(dias.slice(mitad));
+
+  // Productos que más se movieron entre las dos mitades
+  const acum = (sub) => {
+    const m = new Map();
+    for (const d of sub) for (const l of d.lineas) {
+      const k = `${l.nombre}${l.tam ? ` · ${l.tam}` : ''}`;
+      m.set(k, (m.get(k) || 0) + l.venta);
+    }
+    return m;
+  };
+  const va = acum(dias.slice(0, mitad)), vb = acum(dias.slice(mitad));
+  const nDias = { a: mitad, b: dias.length - mitad };
+  const movimiento = [];
+  for (const k of new Set([...va.keys(), ...vb.keys()])) {
+    const a = (va.get(k) || 0) / nDias.a, b = (vb.get(k) || 0) / nDias.b;
+    if (a + b < 50) continue;
+    movimiento.push({ nombre: k, antes: a, ahora: b, cambio: b - a });
+  }
+  movimiento.sort((x, y) => y.cambio - x.cambio);
+
+  // Cómo se comporta cada día de la semana
+  const SEM = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const semana = new Map();
+  for (const d of dias) {
+    const dow = new Date(`${d.iso}T12:00:00`).getDay();
+    const e = semana.get(dow) || { dow, nombre: SEM[dow], venta: 0, dias: 0 };
+    e.venta += d.venta; e.dias += 1;
+    semana.set(dow, e);
+  }
+
+  return {
+    suficiente: true, dias: dias.length, resumen, antes, ahora, pe,
+    suben: movimiento.filter((m) => m.cambio > 0).slice(0, 5),
+    bajan: movimiento.filter((m) => m.cambio < 0).reverse().slice(0, 5),
+    semana: [...semana.values()].map((e) => ({ ...e, promedio: e.venta / e.dias }))
+      .sort((a, b) => b.promedio - a.promedio),
+  };
+}
+
 /* ─────────────────────────── Render: día ─────────────────────────── */
 
 function animarCifra(el, destino, formato) {
@@ -915,7 +1163,7 @@ function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, o
         ${precio ? `<div class="desglose-fila desglose-margen">
           <span>Margen sobre ${pesos(precio, 0)}${
   origenPrecio ? ` <em class="marca-excel">${origenPrecio}</em>` : ''}</span>
-          <span class="${margen < 0.25 ? 'malo' : ''}">${pct(margen, 0)}</span></div>` : ''}
+          <span class="${margen < (estado.margenObjetivo ?? .25) ? 'malo' : ''}">${pct(margen, 0)}</span></div>` : ''}
       </div>`
     }</div>
     ${sugerencia ? `<button class="sugerencia" data-sugerir="${clave}" data-valor="${sugerencia.costo}">
@@ -1063,7 +1311,7 @@ function pintarCatalogo() {
         type="number" step="0.01" min="0" data-precio-receta="${r.nombre}"
         value="${precioPropio ?? ''}" placeholder="${precioLista != null ? precioLista.toFixed(2) : '—'}"
         title="${precioLista != null ? `Del ${deMenu != null ? 'menú' : 'Excel'}: ${pesos(precioLista, 0)}` : 'Sin precio de lista'}"></td>
-      <td class="num fuerte ${margen != null && margen < 0.25 ? 'malo' : ''}">${
+      <td class="num fuerte ${margen != null && margen < (estado.margenObjetivo ?? .25) ? 'malo' : ''}">${
         margen != null ? pct(margen, 0) : '—'}</td>
     </tr>`;
     }).join('');
@@ -1105,6 +1353,112 @@ function pintarHistorico() {
 
 /* ─────────────────────────── Navegación ─────────────────────────── */
 
+/* ─────────────────────────── Render: alertas y tendencias ─────────────────────────── */
+
+const ETIQUETA_NIVEL = { alto: 'Atender', medio: 'Revisar', bajo: 'Menor' };
+
+function pintarSenales() {
+  const lista = alertas();
+
+  // Punto rojo en la pestaña cuando hay algo grave
+  const chispa = $('#chispa-alertas');
+  const graves = lista.filter((a) => a.nivel === 'alto').length;
+  chispa.hidden = !graves;
+  chispa.textContent = graves || '';
+
+  $('#lista-alertas').innerHTML = lista.length
+    ? `<div class="alertas">${lista.map((a) => `
+      <article class="alerta nivel-${a.nivel}">
+        <div class="alerta-marca">${ETIQUETA_NIVEL[a.nivel]}</div>
+        <div class="alerta-cuerpo">
+          <h4>${a.titulo}</h4>
+          <p>${a.detalle}</p>
+        </div>
+        <div class="alerta-lado">
+          ${a.monto > 0 ? `<span class="alerta-monto">${pesos(a.monto, 0)}</span>` : ''}
+          <button class="revertir" data-ir="${a.ir}">ir a ${a.ir === 'catalogo' ? 'Catálogo'
+    : a.ir === 'productos' ? 'Productos' : 'Gastos'}</button>
+        </div>
+      </article>`).join('')}</div>`
+    : `<p class="vacio-bloque">${Object.keys(estado.dias).length
+      ? 'Nada que revisar. Todo está costeado y dentro de tus márgenes.'
+      : 'Carga un día de ventas y aquí te digo qué revisar.'}</p>`;
+
+  // ── Tendencias
+  const t = tendencias();
+  const sub = $('#sub-tendencias');
+  const cuerpo = $('#cuerpo-tendencias');
+
+  if (!t.suficiente) {
+    sub.textContent = '';
+    cuerpo.innerHTML = `<p class="vacio-bloque">
+      ${t.dias === 0 ? 'Sin días cargados todavía.'
+    : 'Con un solo día no hay con qué comparar. Carga otro y aquí aparece cómo vas: qué sube, qué baja, y qué días te funcionan mejor.'}
+    </p>`;
+    return;
+  }
+
+  sub.textContent = `${t.dias} días cargados`;
+  const dif = t.ahora.ventaDia - t.antes.ventaDia;
+  const difMargen = t.ahora.margen - t.antes.margen;
+  // Un cambio mínimo es ruido, no tendencia: se pinta neutro.
+  const flecha = (n, umbral) => (n > umbral ? '↑' : n < -umbral ? '↓' : '·');
+  const signo = (n, umbral) => (n > umbral ? 'sube' : n < -umbral ? 'baja' : '');
+
+  cuerpo.innerHTML = `
+    <div class="comparativa">
+      <div class="comparativa-celda">
+        <p class="etiqueta">Venta por día</p>
+        <p class="comparativa-cifra">${pesos(t.ahora.ventaDia, 0)}</p>
+        <p class="comparativa-pie ${signo(dif, 1)}">
+          ${flecha(dif, 1)} ${pesos(Math.abs(dif), 0)} contra los ${t.antes.dias} días anteriores
+        </p>
+      </div>
+      <div class="comparativa-celda">
+        <p class="etiqueta">Margen</p>
+        <p class="comparativa-cifra">${pct(t.ahora.margen, 1)}</p>
+        <p class="comparativa-pie ${signo(difMargen, .005)}">
+          ${Math.abs(difMargen) < .005 ? 'Sin cambio contra antes'
+    : `${flecha(difMargen, .005)} ${pct(Math.abs(difMargen), 1)} contra antes`}
+        </p>
+      </div>
+      ${t.pe.listo ? `<div class="comparativa-celda">
+        <p class="etiqueta">Días que cubrieron gastos</p>
+        <p class="comparativa-cifra">${t.resumen.filter((d) => d.cubrio).length} <small>de ${t.dias}</small></p>
+        <p class="comparativa-pie">Meta: ${pesos(t.pe.diario, 0)} al día</p>
+      </div>` : ''}
+    </div>
+
+    <div class="rejilla-dos rejilla-tendencias">
+      <section class="bloque">
+        <h3 class="titulo-bloque">Van subiendo <span class="sub">venta promedio por día</span></h3>
+        ${t.suben.length ? `<div class="barras">${t.suben.map((m) => `
+          <div class="barra-fila">
+            <span class="barra-nombre">${m.nombre}<small>de ${pesos(m.antes, 0)} a ${pesos(m.ahora, 0)}</small></span>
+            <span class="barra-valor sube">+${pesos(m.cambio, 0)}</span>
+          </div>`).join('')}</div>` : '<p class="vacio-bloque">Nada creció todavía.</p>'}
+      </section>
+      <section class="bloque">
+        <h3 class="titulo-bloque">Van bajando <span class="sub">venta promedio por día</span></h3>
+        ${t.bajan.length ? `<div class="barras">${t.bajan.map((m) => `
+          <div class="barra-fila">
+            <span class="barra-nombre">${m.nombre}<small>de ${pesos(m.antes, 0)} a ${pesos(m.ahora, 0)}</small></span>
+            <span class="barra-valor baja">${pesos(m.cambio, 0)}</span>
+          </div>`).join('')}</div>` : '<p class="vacio-bloque">Nada cayó todavía.</p>'}
+      </section>
+    </div>
+
+    ${t.semana.length > 1 ? `<section class="bloque">
+      <h3 class="titulo-bloque">Tus mejores días <span class="sub">venta promedio</span></h3>
+      <div class="barras">${t.semana.map((s) => `
+        <div class="barra-fila">
+          <span class="barra-nombre">${s.nombre[0].toUpperCase()}${s.nombre.slice(1)}<small>${s.dias} ${s.dias === 1 ? 'día medido' : 'días medidos'}</small></span>
+          <span class="barra-valor">${pesos(s.promedio, 0)}</span>
+          <span class="barra-pista" style="width:${(s.promedio / t.semana[0].promedio * 100).toFixed(1)}%"></span>
+        </div>`).join('')}</div>
+    </section>` : ''}`;
+}
+
 /* ─────────────────────────── Render: gastos fijos ─────────────────────────── */
 
 function pintarGastos() {
@@ -1121,6 +1475,7 @@ function pintarGastos() {
     : '<p class="vacio-bloque">Sin partidas. Agrega al menos una para calcular tu punto de equilibrio.</p>';
 
   $('#dias-abierto').value = g.diasAbierto ?? '';
+  $('#margen-objetivo').value = Math.round((estado.margenObjetivo ?? 0.25) * 100);
 
   const pe = puntoEquilibrio();
   const caja = $('#resumen-equilibrio');
@@ -1152,13 +1507,18 @@ function pintarGastos() {
 }
 
 function pintar() {
-  pintarDia(); pintarProductos(); pintarCatalogo(); pintarHistorico(); pintarGastos();
+  pintarDia(); pintarProductos(); pintarCatalogo(); pintarHistorico();
+  pintarSenales(); pintarGastos();
 }
 
 function irA(vista) {
   $$('.pestana').forEach((b) => b.classList.toggle('activa', b.dataset.vista === vista));
   $$('.vista').forEach((v) => v.classList.toggle('activa', v.id === `vista-${vista}`));
   window.scrollTo({ top: 0, behavior: 'smooth' });
+
+  // En celular la barra de pestañas no cabe entera: trae la activa a la vista.
+  const activa = $(`.pestana[data-vista="${vista}"]`);
+  if (activa) activa.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
 }
 
 /* ─────────────────────────── Carga de archivos ─────────────────────────── */
@@ -1310,6 +1670,10 @@ document.addEventListener('change', (e) => {
   if (t.dataset.diasAbierto !== undefined) {
     gastos().diasAbierto = Math.max(1, Math.min(31, Number(t.value) || 1));
     guardar(); pintar(); brindis('Gastos actualizados'); return;
+  }
+  if (t.dataset.margenObjetivo !== undefined) {
+    estado.margenObjetivo = Math.max(0.01, Math.min(0.99, (Number(t.value) || 25) / 100));
+    guardar(); pintar(); brindis('Margen objetivo actualizado'); return;
   }
 
   // La leche de la tabla de recetas es solo para consultar: no toca el margen del día.

@@ -30,6 +30,7 @@
     <button class="pestana" data-vista="productos">Productos</button>
     <button class="pestana" data-vista="catalogo">Catálogo</button>
     <button class="pestana" data-vista="historico">Histórico</button>
+    <button class="pestana" data-vista="senales">Alertas <span class="chispa" id="chispa-alertas" hidden></span></button>
     <button class="pestana" data-vista="gastos">Gastos</button>
   </nav>
 
@@ -213,6 +214,19 @@
   </section>
 </main>
 
+<!-- ──────────────────────────  ALERTAS Y TENDENCIAS  ────────────────────────── -->
+<main class="vista" id="vista-senales">
+  <section class="bloque">
+    <h3 class="titulo-bloque">Qué revisar <span class="sub">ordenado por dinero en juego</span></h3>
+    <div id="lista-alertas"></div>
+  </section>
+
+  <section class="bloque" id="bloque-tendencias">
+    <h3 class="titulo-bloque">Cómo vas <span class="sub" id="sub-tendencias"></span></h3>
+    <div id="cuerpo-tendencias"></div>
+  </section>
+</main>
+
 <!-- ──────────────────────────  GASTOS FIJOS  ────────────────────────── -->
 <main class="vista" id="vista-gastos">
   <section class="bloque">
@@ -230,6 +244,11 @@
         <div class="campo-dias">
           <label for="dias-abierto">Días que abres al mes</label>
           <input type="number" step="1" min="1" max="31" id="dias-abierto" data-dias-abierto="1">
+        </div>
+        <div class="campo-dias">
+          <label for="margen-objetivo">Margen mínimo aceptable</label>
+          <input type="number" step="1" min="1" max="99" id="margen-objetivo" data-margen-objetivo="1">
+          <span class="campo-sufijo">%</span>
         </div>
       </div>
 
