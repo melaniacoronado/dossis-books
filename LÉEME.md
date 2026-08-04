@@ -65,13 +65,17 @@ Excel — y son los reales.
 
 El 31 de julio esa corrección valía **$110** de utilidad en un solo día.
 
-La app reconoce cinco leches. Cuatro salen de tu Excel: entera, deslactosada
-(light), almendras y avena.
+La app reconoce cinco leches: entera, deslactosada (light), almendras, avena y coco.
 
-**La de coco no viene en la hoja de costeo**, así que su precio por litro se captura
-en **Catálogo → Leche de coco**. Con eso la app la reparte por mililitro según el
-tamaño de la bebida, igual que las otras cuatro. Mientras no la captures, las bebidas
-que la pidan se costean con la leche base y salen marcadas como aproximadas.
+Todas se manejan igual: en **Catálogo → Precio de las leches** capturas lo que te
+cuesta el litro, y la app lo reparte por mililitro según el tamaño de cada bebida.
+Cambiar un precio ahí actualiza las 107 recetas de golpe.
+
+Las primeras cuatro traen de fábrica el precio de tu Excel (aparece en gris);
+escribe encima para usar el tuyo, y vacía el campo para volver al original.
+**La de coco no viene en el Excel**, así que mientras no la captures no aparece como
+opción y las bebidas que la pidan se costean con la leche base, marcadas como
+aproximadas.
 
 ### Los lattes de sabor
 

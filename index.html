@@ -178,16 +178,14 @@
   </section>
 
   <section class="bloque">
-    <h3 class="titulo-bloque">Leche de coco <span class="sub">no viene en tu hoja de costeo</span></h3>
+    <h3 class="titulo-bloque">Precio de las leches <span class="sub">por litro</span></h3>
     <p class="nota">
-      Las otras cuatro leches salen del Excel. Esta no, así que captura lo que te cuesta el litro
-      y la app la reparte por mililitro según el tamaño de cada bebida — igual que las demás.
+      La app reparte estos precios por mililitro según el tamaño de cada bebida, y con eso
+      cuesta las 107 recetas. Cambiar un precio aquí las actualiza todas de golpe.
+      El número gris es el de tu Excel; escribe encima para usar el tuyo.
+      <b>La de coco no viene en el Excel</b>, así que sin capturarla no aparece como opción.
     </p>
-    <div class="campo-dias">
-      <label for="costo-coco">Precio por litro</label>
-      <input type="number" step="0.5" min="0" id="costo-coco" data-costo-coco="1" placeholder="0">
-      <span class="campo-sufijo" id="referencia-leches"></span>
-    </div>
+    <div class="leches-precio" id="leches-precio"></div>
   </section>
 
   <section class="bloque">

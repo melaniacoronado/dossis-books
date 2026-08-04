@@ -280,6 +280,32 @@ code {
 
 .campo-sufijo { font-family: var(--mono); font-size: .85rem; color: var(--tinta-suave); font-weight: 600; }
 
+/* Precio por litro de cada leche */
+.leches-precio { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: .6rem; }
+.leche-precio {
+  border: 1.5px solid var(--linea); background: var(--papel-alto);
+  padding: .85rem 1rem; display: grid; gap: .45rem;
+}
+.leche-precio.propia { border-color: rgba(216,80,30,.45); background: rgba(216,80,30,.06); }
+.leche-precio.sin-precio { border-style: dashed; background: transparent; }
+.leche-precio-nombre {
+  font-size: .62rem; letter-spacing: .16em; text-transform: uppercase;
+  font-weight: 700; color: var(--tinta-suave);
+  display: flex; align-items: baseline; justify-content: space-between; gap: .4rem;
+}
+.leche-precio.propia .leche-precio-nombre { color: var(--ocre); }
+.leche-precio-campo { display: flex; align-items: baseline; gap: .3rem; }
+.leche-precio-campo::before {
+  content: '$'; font-family: var(--mono); font-size: 1rem;
+  font-weight: 700; color: var(--tinta-suave);
+}
+.leche-precio-campo input {
+  width: 100%; font-size: 1.05rem; font-weight: 700; letter-spacing: -.03em;
+  background: var(--papel); border-color: var(--linea);
+}
+.leche-precio.propia .leche-precio-campo input { color: var(--ocre); border-color: rgba(216,80,30,.4); }
+.leche-precio-pie { font-size: .68rem; color: var(--tinta-suave); font-family: var(--mono); font-weight: 500; }
+
 /* ─────────────────────────── Punto de equilibrio ─────────────────────────── */
 
 .equilibrio {

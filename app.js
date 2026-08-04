@@ -64,7 +64,8 @@ const estado = {
   gastosFijos: null,         // { partidas: [{nombre, monto}], diasAbierto }. En null
                              // significa "nunca configurado": se siembra al arrancar.
   margenObjetivo: 0.25,      // debajo de esto, un producto sale como alerta
-  costoLecheCoco: 0,         // pesos por litro. No viene del Excel: se captura aquí.
+  costoLeche: {},            // tipo de leche -> pesos por litro. Vacío = el del Excel.
+                             // La de coco solo existe aquí: el Excel no la tiene.
   diaActivo: null,
   filtroMenu: 'todos',
   orden: { col: 'utilidad', asc: false },
@@ -73,7 +74,7 @@ const estado = {
 // Lo que se persiste, además de los días.
 const AJUSTES = ['costosManuales', 'costosModificadores', 'jarabe', 'costosReceta',
   'preciosReceta', 'preciosManuales', 'lecheTabla', 'ocultos', 'gastosFijos',
-  'margenObjetivo', 'costoLecheCoco'];
+  'margenObjetivo', 'costoLeche'];
 
 // Punto de partida cuando nunca has configurado tus gastos. Van en cero para
 // que sean un formulario a llenar, no una cifra inventada.
@@ -271,7 +272,9 @@ async function cargar() {
     // se respeta que esté vacío.
     gastosFijos: g.gastosFijos || JSON.parse(JSON.stringify(GASTOS_INICIALES)),
     margenObjetivo: g.margenObjetivo ?? 0.25,
-    costoLecheCoco: g.costoLecheCoco ?? 0,
+    // 'costoLecheCoco' fue el campo suelto de la primera versión.
+    costoLeche: g.costoLeche
+      || (g.costoLecheCoco > 0 ? { coco: g.costoLecheCoco } : {}),
   });
 
   sembrarBase();
@@ -416,16 +419,40 @@ const ETIQUETA_LECHE = {
   avena: 'Avena', coco: 'Coco',
 };
 
-// Las cuatro primeras vienen costeadas del Excel. La de coco no existe ahí,
-// así que su precio por litro se captura en la app y se prorratea por ml.
-function lechesDe(receta) {
-  const l = { ...receta.leches };
-  if (!Object.keys(l).length) return l;        // la bebida no lleva leche
-  const porLitro = Number(estado.costoLecheCoco) || 0;
-  if (porLitro > 0 && receta.mlLeche > 0) {
-    l.coco = Math.round(receta.mlLeche * (porLitro / 1000) * 10000) / 10000;
+// Precio por litro que trae el Excel. Las columnas ahí se llaman 'LECHE E',
+// 'LECHE AL'… y guardan el costo por mililitro. La de coco no existe.
+const PRECIO_LECHE_EXCEL = (() => {
+  const col = { 'LECHE E': 'entera', 'LECHE D': 'deslactosada', 'LECHE AL': 'almendras' };
+  const out = {};
+  for (const [k, v] of Object.entries(CAT.insumos)) {
+    const t = col[k.toUpperCase()] || (/^LECHE AVENA/.test(k.toUpperCase()) ? 'avena' : null);
+    if (t) out[t] = Math.round(v * 1000 * 100) / 100;
   }
-  return l;
+  return out;
+})();
+
+/** Lo que te cuesta el litro: el tuyo si lo capturaste, si no el del Excel. */
+function precioLitro(tipo) {
+  const propio = estado.costoLeche && estado.costoLeche[tipo];
+  if (propio > 0) return propio;
+  return PRECIO_LECHE_EXCEL[tipo] ?? null;
+}
+
+/**
+ * Costo de cada leche para una receta, prorrateado por sus mililitros.
+ *
+ * Se recalcula siempre desde el precio por litro en vez de leer los valores
+ * que trae el catálogo: así una corrección de precio se refleja en las 107
+ * recetas de golpe. Da idéntico al Excel cuando no has corregido nada.
+ */
+function lechesDe(receta) {
+  if (!Object.keys(receta.leches).length || !receta.mlLeche) return {};
+  const out = {};
+  for (const t of TIPOS_LECHE) {
+    const litro = precioLitro(t);
+    if (litro > 0) out[t] = Math.round(receta.mlLeche * (litro / 1000) * 10000) / 10000;
+  }
+  return out;
 }
 // Con la que se costea cuando el ticket no dice cual.
 const LECHE_PREDETERMINADA = 'entera';
@@ -1271,18 +1298,24 @@ function pintarCatalogo() {
       : `${ocultos.length} productos quitados del catálogo`;
   }
 
-  // Leche de coco: precio por litro, con las otras leches de referencia
-  $('#costo-coco').value = estado.costoLecheCoco || '';
-  // Las columnas del Excel se llaman 'LECHE E', 'LECHE AL'… aquí van con su nombre.
-  const COLUMNA_A_LECHE = { 'LECHE E': 'entera', 'LECHE D': 'deslactosada', 'LECHE AL': 'almendras' };
-  const refs = Object.entries(CAT.insumos)
-    .map(([k, v]) => {
-      const t = COLUMNA_A_LECHE[k.toUpperCase()] || (/^LECHE AVENA/.test(k.toUpperCase()) ? 'avena' : null);
-      return t ? `${ETIQUETA_LECHE[t]} $${(v * 1000).toFixed(0)}` : null;
-    })
-    .filter(Boolean);
-  $('#referencia-leches').textContent = refs.length
-    ? `· las otras, por litro: ${refs.join(' · ')}` : '';
+  // Precio por litro de cada leche
+  $('#leches-precio').innerHTML = TIPOS_LECHE.map((t) => {
+    const propio = (estado.costoLeche || {})[t];
+    const excel = PRECIO_LECHE_EXCEL[t];
+    const usado = precioLitro(t);
+    return `<div class="leche-precio${propio > 0 ? ' propia' : ''}${usado ? '' : ' sin-precio'}">
+      <span class="leche-precio-nombre">${ETIQUETA_LECHE[t]}
+        ${propio > 0 ? `<button class="revertir" data-revertir-leche="${t}"
+          title="Volver al precio del Excel (${pesos(excel, 0)})">revertir</button>` : ''}</span>
+      <span class="leche-precio-campo">
+        <input type="number" step="0.5" min="0" data-costo-leche="${t}"
+          value="${propio > 0 ? propio : ''}" placeholder="${excel != null ? excel.toFixed(2) : 'sin precio'}">
+      </span>
+      <span class="leche-precio-pie">${usado
+    ? `${pesos(usado / 1000 * 450)} en un latte de 16 oz`
+    : 'No aparece como opción hasta que la captures'}</span>
+    </div>`;
+  }).join('');
 
   // Modificadores. Las leches ya no van aquí: se cobran por ml, no como extra fijo.
   const vistos = new Set(Object.keys(estado.costosModificadores));
@@ -1720,9 +1753,14 @@ document.addEventListener('change', (e) => {
     estado.margenObjetivo = Math.max(0.01, Math.min(0.99, (Number(t.value) || 25) / 100));
     guardar(); pintar(); brindis('Margen objetivo actualizado'); return;
   }
-  if (t.dataset.costoCoco !== undefined) {
-    estado.costoLecheCoco = Math.max(0, Number(t.value) || 0);
-    guardar(); pintar(); brindis('Leche de coco actualizada'); return;
+  if (t.dataset.costoLeche !== undefined) {
+    const tipo = t.dataset.costoLeche;
+    const v2 = Math.max(0, Number(t.value) || 0);
+    estado.costoLeche = { ...estado.costoLeche };
+    // Vaciar el campo devuelve al precio del Excel.
+    if (v2 > 0) estado.costoLeche[tipo] = v2;
+    else delete estado.costoLeche[tipo];
+    guardar(); pintar(); brindis(`Leche ${ETIQUETA_LECHE[tipo].toLowerCase()} actualizada`); return;
   }
 
   // La leche de la tabla de recetas es solo para consultar: no toca el margen del día.
@@ -1799,6 +1837,14 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('[data-restaurar]')) {
     restaurarOcultos();
     guardar(); pintar(); brindis('Restaurados');
+    return;
+  }
+
+  const revLeche = e.target.closest('[data-revertir-leche]');
+  if (revLeche) {
+    estado.costoLeche = { ...estado.costoLeche };
+    delete estado.costoLeche[revLeche.dataset.revertirLeche];
+    guardar(); pintar(); brindis('Volvió al precio del Excel');
     return;
   }
 
