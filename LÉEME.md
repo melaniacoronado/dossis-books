@@ -71,6 +71,11 @@ Todas se manejan igual: en **Catálogo → Precio de las leches** capturas lo qu
 cuesta el litro, y la app lo reparte por mililitro según el tamaño de cada bebida.
 Cambiar un precio ahí actualiza las 107 recetas de golpe.
 
+**Los mililitros salen de tu Excel** — la columna `LECHE` de `Costeo de Bebidas`, que
+está justo a la izquierda de los cuatro costos. Los puedes corregir uno por uno en la
+columna *Leche ml* de la tabla de recetas; si le pones ml a una bebida que hoy no
+lleva leche, empieza a llevarla.
+
 Las primeras cuatro traen de fábrica el precio de tu Excel (aparece en gris);
 escribe encima para usar el tuyo, y vacía el campo para volver al original.
 **La de coco no viene en el Excel**, así que mientras no la captures no aparece como

@@ -522,6 +522,7 @@ code {
   transition: border-color .14s, background .14s;
 }
 .celda-num::placeholder { color: var(--tinta-suave); opacity: .75; font-weight: 500; }
+.celda-ml { width: 4.2rem; }
 .celda-num:hover { border-color: var(--linea); background: var(--papel-alto); }
 .celda-num:focus {
   outline: none; border-color: var(--ocre); background: var(--papel-alto);

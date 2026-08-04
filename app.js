@@ -66,6 +66,7 @@ const estado = {
   margenObjetivo: 0.25,      // debajo de esto, un producto sale como alerta
   costoLeche: {},            // tipo de leche -> pesos por litro. Vacío = el del Excel.
                              // La de coco solo existe aquí: el Excel no la tiene.
+  mlLeche: {},               // nombre de receta -> ml de leche corregidos a mano
   diaActivo: null,
   filtroMenu: 'todos',
   orden: { col: 'utilidad', asc: false },
@@ -74,7 +75,7 @@ const estado = {
 // Lo que se persiste, además de los días.
 const AJUSTES = ['costosManuales', 'costosModificadores', 'jarabe', 'costosReceta',
   'preciosReceta', 'preciosManuales', 'lecheTabla', 'ocultos', 'gastosFijos',
-  'margenObjetivo', 'costoLeche'];
+  'margenObjetivo', 'costoLeche', 'mlLeche'];
 
 // Punto de partida cuando nunca has configurado tus gastos. Van en cero para
 // que sean un formulario a llenar, no una cifra inventada.
@@ -275,6 +276,7 @@ async function cargar() {
     // 'costoLecheCoco' fue el campo suelto de la primera versión.
     costoLeche: g.costoLeche
       || (g.costoLecheCoco > 0 ? { coco: g.costoLecheCoco } : {}),
+    mlLeche: g.mlLeche || {},
   });
 
   sembrarBase();
@@ -438,19 +440,26 @@ function precioLitro(tipo) {
   return PRECIO_LECHE_EXCEL[tipo] ?? null;
 }
 
+/** Mililitros de leche de una receta: los tuyos si los corregiste, si no los del Excel. */
+function mlDe(receta) {
+  const propio = estado.mlLeche && estado.mlLeche[receta.nombre];
+  return propio != null ? propio : (receta.mlLeche || 0);
+}
+
 /**
  * Costo de cada leche para una receta, prorrateado por sus mililitros.
  *
- * Se recalcula siempre desde el precio por litro en vez de leer los valores
- * que trae el catálogo: así una corrección de precio se refleja en las 107
- * recetas de golpe. Da idéntico al Excel cuando no has corregido nada.
+ * Se recalcula siempre desde los ml y el precio por litro en vez de leer los
+ * valores que trae el catálogo: así una corrección se refleja de golpe. Da
+ * idéntico al Excel cuando no has corregido nada.
  */
 function lechesDe(receta) {
-  if (!Object.keys(receta.leches).length || !receta.mlLeche) return {};
+  const ml = mlDe(receta);
+  if (!ml) return {};
   const out = {};
   for (const t of TIPOS_LECHE) {
     const litro = precioLitro(t);
-    if (litro > 0) out[t] = Math.round(receta.mlLeche * (litro / 1000) * 10000) / 10000;
+    if (litro > 0) out[t] = Math.round(ml * (litro / 1000) * 10000) / 10000;
   }
   return out;
 }
@@ -1358,6 +1367,7 @@ function pintarCatalogo() {
       // Si eligió coco y todavía no hay precio por litro, se cae a la base.
       if (conLeche && leches[sel] == null) sel = LECHE_PREDETERMINADA;
       const propio = estado.costosReceta[r.nombre];
+      const mlPropio = estado.mlLeche[r.nombre];
       const base = propio ?? r.insumos;
       const insumos = conLeche ? base + leches[sel] : base;
       // Mismo orden que el Excel: la comisión entra al bruto y luego todo lleva IVA.
@@ -1369,13 +1379,17 @@ function pintarCatalogo() {
       const comision = (precio || 0) * COMISION;
       const costo = (insumos + comision) * (1 + IVA);
       const margen = precio ? (precio - costo) / precio : null;
-      const corregida = propio != null || precioPropio != null;
+      const corregida = propio != null || precioPropio != null || mlPropio != null;
       return `<tr${corregida ? ' class="fila-corregida"' : ''}>
       <td>${r.nombre}${corregida
   ? ` <button class="revertir" data-revertir="${r.nombre}" title="Volver a los valores del Excel y del menú">revertir</button>`
   : ''}</td>
       <td class="num"><input class="celda-num" type="number" step="0.01" min="0"
         data-costo-receta="${r.nombre}" value="${propio ?? ''}" placeholder="${r.insumos.toFixed(2)}"></td>
+      <td class="num"><input class="celda-num celda-ml${mlPropio != null ? ' celda-propia' : ''}"
+        type="number" step="5" min="0" data-ml-receta="${r.nombre}"
+        value="${mlPropio ?? ''}" placeholder="${r.mlLeche || 0}"
+        title="Mililitros de leche que lleva la receta"></td>
       ${TIPOS_LECHE.map((t) => `<td class="num${conLeche && t === sel ? ' leche-elegida' : ''}">${
         conLeche && leches[t] != null ? pesos(leches[t]) : '—'}</td>`).join('')}
       <td>${conLeche ? `<select class="sel-leche" data-leche-receta="${r.nombre}">${
@@ -1787,6 +1801,12 @@ document.addEventListener('change', (e) => {
     // Vaciar el campo devuelve la receta al costo del Excel.
     if (v == null) delete estado.costosReceta[t.dataset.costoReceta];
     else estado.costosReceta[t.dataset.costoReceta] = v;
+  } else if (t.dataset.mlReceta !== undefined) {
+    // Vaciar el campo devuelve a los ml del Excel.
+    if (v == null) delete estado.mlLeche[t.dataset.mlReceta];
+    else estado.mlLeche[t.dataset.mlReceta] = Math.max(0, v);
+    guardar(); pintar(); brindis('Mililitros actualizados');
+    return;
   } else if (t.dataset.precioReceta !== undefined) {
     // Vaciar devuelve al precio del menú.
     if (v == null) delete estado.preciosReceta[t.dataset.precioReceta];
@@ -1852,6 +1872,7 @@ document.addEventListener('click', (e) => {
   if (rev) {
     delete estado.costosReceta[rev.dataset.revertir];
     delete estado.preciosReceta[rev.dataset.revertir];
+    delete estado.mlLeche[rev.dataset.revertir];
     guardar(); pintar(); brindis('Volvió al Excel y al menú');
     return;
   }
