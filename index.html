@@ -178,6 +178,19 @@
   </section>
 
   <section class="bloque">
+    <h3 class="titulo-bloque">Leche de coco <span class="sub">no viene en tu hoja de costeo</span></h3>
+    <p class="nota">
+      Las otras cuatro leches salen del Excel. Esta no, así que captura lo que te cuesta el litro
+      y la app la reparte por mililitro según el tamaño de cada bebida — igual que las demás.
+    </p>
+    <div class="campo-dias">
+      <label for="costo-coco">Precio por litro</label>
+      <input type="number" step="0.5" min="0" id="costo-coco" data-costo-coco="1" placeholder="0">
+      <span class="campo-sufijo" id="referencia-leches"></span>
+    </div>
+  </section>
+
+  <section class="bloque">
     <h3 class="titulo-bloque">Modificadores <span class="sub">lo que suma cada extra al costo</span></h3>
     <div id="lista-modificadores"></div>
   </section>
@@ -193,7 +206,7 @@
     </p>
     <div class="tabla-envoltura tabla-corta">
       <table class="tabla" id="tabla-recetas">
-        <thead><tr><th>Bebida</th><th class="num">Insumos<br><small>sin leche</small></th><th class="num">Entera</th><th class="num">Light</th><th class="num">Almendra</th><th class="num">Avena</th><th>Leche</th><th class="num">Insumos<br><small>+ leche</small></th><th class="num">Comisión<br><small>2.5%</small></th><th class="num">Costo final<br><small>con IVA</small></th><th class="num">Precio<br><small>de lista</small></th><th class="num">Margen</th></tr></thead>
+        <thead><tr><th>Bebida</th><th class="num">Insumos<br><small>sin leche</small></th><th class="num">Entera</th><th class="num">Light</th><th class="num">Almendra</th><th class="num">Avena</th><th class="num">Coco</th><th>Leche</th><th class="num">Insumos<br><small>+ leche</small></th><th class="num">Comisión<br><small>2.5%</small></th><th class="num">Costo final<br><small>con IVA</small></th><th class="num">Precio<br><small>de lista</small></th><th class="num">Margen</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
