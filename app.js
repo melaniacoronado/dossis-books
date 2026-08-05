@@ -1083,9 +1083,10 @@ function pintarDia() {
     : `Te faltaron ${pesos(falta, 0)} de venta`}</p>
           <p class="equilibrio-detalle">
             Vendiste <strong>${pesos(a.venta, 0)}</strong> de los
-            <strong>${pesos(pe.diario, 0)}</strong> que necesitas para pagar
-            ${pesos(fijosDelDia, 0)} de gastos fijos diarios.
-            Lo vendido aportó <strong>${pesos(aporte, 0)}</strong>.
+            <strong>${pesos(pe.diario, 0)}</strong> que necesitas ese día.
+            Lo vendido dejó <strong>${pesos(aporte, 0)}</strong> para gastos fijos,
+            de los <strong>${pesos(fijosDelDia, 0)}</strong> que te tocan
+            — tus ${pesos(pe.fijos, 0)} al mes entre ${pe.dias} días abiertos.
           </p>
         </div>
         <p class="equilibrio-pct ${cubierto ? '' : 'corto'}">${pct(avance, 0)}</p>
@@ -1765,11 +1766,17 @@ document.addEventListener('change', (e) => {
     guardar(); pintar(); brindis('Gastos actualizados'); return;
   }
   if (t.dataset.diasAbierto !== undefined) {
-    gastos().diasAbierto = Math.max(1, Math.min(31, Number(t.value) || 1));
+    // Vaciar el campo NO debe volverlo 1: eso haría que los gastos del mes
+    // entero se presenten como si fueran de un solo día.
+    const n = Number(t.value);
+    if (!t.value.trim() || !Number.isFinite(n) || n < 1) { pintarGastos(); return; }
+    gastos().diasAbierto = Math.min(31, Math.round(n));
     guardar(); pintar(); brindis('Gastos actualizados'); return;
   }
   if (t.dataset.margenObjetivo !== undefined) {
-    estado.margenObjetivo = Math.max(0.01, Math.min(0.99, (Number(t.value) || 25) / 100));
+    const n = Number(t.value);
+    if (!t.value.trim() || !Number.isFinite(n) || n < 1) { pintarGastos(); return; }
+    estado.margenObjetivo = Math.min(0.99, n / 100);
     guardar(); pintar(); brindis('Margen objetivo actualizado'); return;
   }
   if (t.dataset.costoLeche !== undefined) {
