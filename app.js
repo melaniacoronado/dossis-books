@@ -1566,6 +1566,11 @@ function pintarGastos() {
       </div>`).join('')
     : '<p class="vacio-bloque">Sin partidas. Agrega al menos una para calcular tu punto de equilibrio.</p>';
 
+  const total = totalGastosFijos();
+  $('#partidas-total').innerHTML = total
+    ? `Total <b>${pesos(total, 0)}</b> al mes · <b>${pesos(total / (Number(g.diasAbierto) || 1), 0)}</b> por día abierto`
+    : '';
+
   $('#dias-abierto').value = g.diasAbierto ?? '';
   $('#margen-objetivo').value = Math.round((estado.margenObjetivo ?? 0.25) * 100);
 

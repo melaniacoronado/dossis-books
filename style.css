@@ -339,7 +339,21 @@ code {
 .rejilla-gastos { display: grid; grid-template-columns: 1fr minmax(17rem, 21rem); gap: 2.5rem; align-items: start; }
 @media (max-width: 860px) { .rejilla-gastos { grid-template-columns: 1fr; gap: 1.8rem; } }
 
-.partidas { display: flex; flex-direction: column; gap: .4rem; margin-bottom: 1rem; }
+.partidas-encabezado {
+  display: grid; grid-template-columns: 1fr 8rem auto; gap: .5rem;
+  font-size: .58rem; letter-spacing: .16em; text-transform: uppercase;
+  font-weight: 700; color: var(--tinta-suave);
+  padding-bottom: .45rem; margin-bottom: .55rem; border-bottom: 1.5px solid var(--tinta);
+}
+.partidas-encabezado span:nth-child(2) { text-align: right; }
+.partidas-encabezado::after { content: ''; width: 2.2rem; }
+
+.partidas { display: flex; flex-direction: column; gap: .4rem; }
+.partidas-total {
+  font-size: .8rem; color: var(--tinta-media); font-family: var(--mono); font-weight: 500;
+  padding: .7rem 0 0; margin-bottom: 1rem; border-top: 1px solid var(--linea);
+}
+.partidas-total b { color: var(--tinta); font-weight: 700; }
 .partida { display: grid; grid-template-columns: 1fr 8rem auto; gap: .5rem; align-items: center; }
 .partida .partida-nombre { width: 100%; font-family: var(--sans); font-weight: 600; }
 .partida .partida-monto { width: 100%; text-align: right; }

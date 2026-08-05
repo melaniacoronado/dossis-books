@@ -241,7 +241,7 @@
 <!-- ──────────────────────────  GASTOS FIJOS  ────────────────────────── -->
 <main class="vista" id="vista-gastos">
   <section class="bloque">
-    <h3 class="titulo-bloque">Gastos fijos <span class="sub">lo que pagas vendas o no vendas</span></h3>
+    <h3 class="titulo-bloque">Gastos fijos <span class="sub">al mes · lo que pagas vendas o no vendas</span></h3>
     <p class="nota">
       Renta, nómina, luz, contador. Todo lo que sale cada mes sin depender de cuánto vendiste.
       Con esto la app calcula <b>cuánto necesitas vender al día</b> para no perder dinero.
@@ -249,7 +249,12 @@
 
     <div class="rejilla-gastos">
       <div>
+        <div class="partidas-encabezado">
+          <span>Concepto</span>
+          <span>Monto al mes</span>
+        </div>
         <div id="lista-gastos" class="partidas"></div>
+        <p class="partidas-total" id="partidas-total"></p>
         <button class="btn" data-agregar-partida="1">+ Agregar partida</button>
 
         <div class="campo-dias">
