@@ -1573,6 +1573,9 @@ function pintarGastos() {
     : '';
 
   $('#dias-abierto').value = g.diasAbierto ?? '';
+  $$('.atajo[data-poner-dias]').forEach((b) => {
+    b.classList.toggle('activo', Number(b.dataset.ponerDias) === Number(g.diasAbierto));
+  });
   $('#margen-objetivo').value = Math.round((estado.margenObjetivo ?? 0.25) * 100);
 
   const pe = puntoEquilibrio();
@@ -1841,6 +1844,13 @@ document.addEventListener('click', (e) => {
   if (sug) {
     estado.costosManuales[sug.dataset.sugerir] = Number(sug.dataset.valor);
     guardar(); pintar(); brindis('Costo aplicado');
+    return;
+  }
+
+  const atajoDias = e.target.closest('[data-poner-dias]');
+  if (atajoDias) {
+    gastos().diasAbierto = Number(atajoDias.dataset.ponerDias);
+    guardar(); pintar(); brindis('Gastos actualizados');
     return;
   }
 

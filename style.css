@@ -366,6 +366,17 @@ code {
   color: var(--tinta-suave); font-weight: 700;
 }
 .campo-dias input { width: 4.5rem; text-align: right; }
+.campo-dias { flex-wrap: wrap; }
+
+.atajos-dias { display: flex; gap: .3rem; flex-wrap: wrap; }
+.atajo {
+  font-family: var(--sans); font-size: .66rem; font-weight: 700;
+  letter-spacing: .04em; padding: .3rem .6rem;
+  border: 1.5px solid var(--linea); border-radius: 0; background: none;
+  color: var(--tinta-suave); cursor: pointer; transition: all .14s; white-space: nowrap;
+}
+.atajo:hover { border-color: var(--tinta); color: var(--tinta); }
+.atajo.activo { background: var(--tinta); border-color: var(--tinta); color: var(--papel); }
 
 .resumen-equilibrio { border: 2px solid var(--tinta); padding: 1.4rem; background: var(--papel-alto); }
 .equilibrio-cifra {
