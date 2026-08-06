@@ -328,6 +328,31 @@ code {
 }
 .equilibrio-pct.corto { color: var(--ocre); }
 
+/* La cuenta, renglón por renglón */
+.equilibrio-cuenta {
+  margin-top: 1.2rem; max-width: 30rem;
+  display: flex; flex-direction: column; gap: .3rem;
+  font-family: var(--mono); font-size: .82rem; font-weight: 600;
+}
+.ec-fila { display: flex; justify-content: space-between; align-items: baseline; gap: 1.2rem; }
+.ec-fila > span:first-child { color: var(--tinta-media); font-weight: 500; }
+.ec-fila > span:last-child { white-space: nowrap; }
+.ec-fila em {
+  display: block; font-style: normal; font-size: .84em;
+  color: var(--tinta-suave); font-weight: 400; margin-top: .1rem;
+}
+.ec-tenue > span { color: var(--tinta-suave) !important; font-weight: 500; }
+.ec-suma { padding-top: .4rem; border-top: 1.5px solid var(--linea); }
+.ec-suma > span { color: var(--tinta) !important; font-weight: 700; }
+.ec-total {
+  margin-top: .35rem; padding-top: .5rem; border-top: 2px solid var(--tinta);
+  font-size: 1rem;
+}
+.ec-total > span { color: var(--tinta) !important; font-weight: 700; }
+.equilibrio.logrado .ec-total > span:last-child { color: var(--verde) !important; }
+.equilibrio.corto .ec-total > span:last-child { color: var(--ladrillo) !important; }
+.equilibrio-cuenta + .equilibrio-detalle { margin-top: .9rem; }
+
 .equilibrio-pista { margin-top: 1rem; height: 8px; background: var(--papel-hondo); overflow: hidden; }
 .equilibrio-relleno {
   display: block; height: 100%; background: var(--ocre);

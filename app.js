@@ -1073,27 +1073,46 @@ function pintarDia() {
     const fijosDelDia = pe.fijos / pe.dias;
     const aporte = a.venta * pe.margen;
 
+    const sobra = aporte - fijosDelDia;
+
     bloque.className = `equilibrio ${cubierto ? 'logrado' : 'corto'}`;
     bloque.innerHTML = `
       <div class="equilibrio-fila">
         <div>
           <p class="etiqueta">Punto de equilibrio del día</p>
           <p class="equilibrio-titular">${cubierto
-    ? `Cubriste el día y sobraron ${pesos(-falta * pe.margen, 0)}`
+    ? `Cubriste el día y sobraron ${pesos(sobra, 0)}`
     : `Te faltaron ${pesos(falta, 0)} de venta`}</p>
-          <p class="equilibrio-detalle">
-            Vendiste <strong>${pesos(a.venta, 0)}</strong> de los
-            <strong>${pesos(pe.diario, 0)}</strong> que necesitas ese día.
-            Lo vendido dejó <strong>${pesos(aporte, 0)}</strong> para gastos fijos,
-            de los <strong>${pesos(fijosDelDia, 0)}</strong> que te tocan
-            — tus ${pesos(pe.fijos, 0)} al mes entre ${pe.dias} días abiertos.
-          </p>
         </div>
         <p class="equilibrio-pct ${cubierto ? '' : 'corto'}">${pct(avance, 0)}</p>
       </div>
       <div class="equilibrio-pista">
         <span class="equilibrio-relleno" style="width:${Math.min(100, avance * 100).toFixed(1)}%"></span>
-      </div>`;
+      </div>
+
+      <div class="equilibrio-cuenta">
+        <div class="ec-fila">
+          <span>Vendiste</span><span>${pesos(a.venta, 0)}</span>
+        </div>
+        <div class="ec-fila ec-tenue">
+          <span>De cada peso te quedan ${(pe.margen * 100).toFixed(0)} centavos<em>lo demás se va en insumos, IVA y comisión</em></span>
+          <span>× ${pct(pe.margen, 0)}</span>
+        </div>
+        <div class="ec-fila ec-suma">
+          <span>Te quedaron</span><span>${pesos(aporte, 0)}</span>
+        </div>
+        <div class="ec-fila">
+          <span>Gastos fijos del día<em>${pesos(pe.fijos, 0)} al mes ÷ ${pe.dias} días abiertos</em></span>
+          <span>− ${pesos(fijosDelDia, 0)}</span>
+        </div>
+        <div class="ec-fila ec-total">
+          <span>${cubierto ? 'Te sobró' : 'Te faltó'}</span>
+          <span>${pesos(Math.abs(sobra), 0)}</span>
+        </div>
+      </div>
+      <p class="equilibrio-detalle">
+        Para quedar en ceros necesitabas vender <strong>${pesos(pe.diario, 0)}</strong>.
+      </p>`;
   }
 
   // Barras por categoría
