@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Dossis Books">
+  <rect width="512" height="512" rx="104" fill="#100E0D"/>
+  <!-- El cuerpo de la taza, que es la D: un solo trazo para no dejar costura -->
+  <path d="M126 112 H268 A130 124 0 0 1 268 360 H126 Z" fill="#EFE9DE"/>
+  <!-- El hueco del asa, que es el hueco de la letra -->
+  <ellipse cx="290" cy="228" rx="40" ry="62" fill="#100E0D"/>
+  <!-- El plato, más ancho que la taza -->
+  <rect x="104" y="398" width="316" height="24" fill="#D8501E"/>
+</svg>
