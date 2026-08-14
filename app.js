@@ -67,6 +67,9 @@ const estado = {
   costoLeche: {},            // tipo de leche -> pesos por litro. Vacío = el del Excel.
                              // La de coco solo existe aquí: el Excel no la tiene.
   mlLeche: {},               // nombre de receta -> ml de leche corregidos a mano
+  yaIncluye: {},             // clave -> { iva, comision }. Marca los costos que
+                             // capturaste ya con IVA o comisión adentro, para no
+                             // volvérselos a sumar.
   diaActivo: null,
   filtroMenu: 'todos',
   orden: { col: 'utilidad', asc: false },
@@ -75,7 +78,7 @@ const estado = {
 // Lo que se persiste, además de los días.
 const AJUSTES = ['costosManuales', 'costosModificadores', 'jarabe', 'costosReceta',
   'preciosReceta', 'preciosManuales', 'lecheTabla', 'ocultos', 'gastosFijos',
-  'margenObjetivo', 'costoLeche', 'mlLeche'];
+  'margenObjetivo', 'costoLeche', 'mlLeche', 'yaIncluye'];
 
 // Punto de partida cuando nunca has configurado tus gastos. Van en cero para
 // que sean un formulario a llenar, no una cifra inventada.
@@ -242,6 +245,8 @@ function ocultar(clave) {
   delete estado.costosManuales[clave];
   delete estado.costosModificadores[clave];
   delete estado.preciosManuales[clave];
+  estado.yaIncluye = { ...estado.yaIncluye };
+  delete estado.yaIncluye[clave];
 }
 
 function restaurarOcultos() {
@@ -277,6 +282,7 @@ async function cargar() {
     costoLeche: g.costoLeche
       || (g.costoLecheCoco > 0 ? { coco: g.costoLecheCoco } : {}),
     mlLeche: g.mlLeche || {},
+    yaIncluye: g.yaIncluye || {},
   });
 
   sembrarBase();
@@ -440,6 +446,21 @@ function precioLitro(tipo) {
   return PRECIO_LECHE_EXCEL[tipo] ?? null;
 }
 
+/** ¿El costo capturado para esta clave ya trae IVA o comisión adentro? */
+function yaIncluyeDe(clave) {
+  const v = clave && estado.yaIncluye ? estado.yaIncluye[clave] : null;
+  return { iva: !!(v && v.iva), comision: !!(v && v.comision) };
+}
+
+/** Prende o apaga una de las dos banderas y limpia la entrada si queda vacía. */
+function alternarIncluye(clave, cual) {
+  const actual = yaIncluyeDe(clave);
+  const nuevo = { ...actual, [cual]: !actual[cual] };
+  estado.yaIncluye = { ...estado.yaIncluye };
+  if (nuevo.iva || nuevo.comision) estado.yaIncluye[clave] = nuevo;
+  else delete estado.yaIncluye[clave];
+}
+
 /** Mililitros de leche de una receta: los tuyos si los corregiste, si no los del Excel. */
 function mlDe(receta) {
   const propio = estado.mlLeche && estado.mlLeche[receta.nombre];
@@ -577,6 +598,7 @@ function costear(fila) {
     const hit = buscarReceta(regla.base, oz, frio);
     if (hit) {
       linea.receta = hit.receta.nombre;
+      linea.claveCosto = hit.receta.nombre;
       // Si corregiste el costo a mano, ese manda sobre el del Excel.
       const propio = estado.costosReceta[hit.receta.nombre];
       linea.insumos = propio ?? hit.receta.insumos;
@@ -625,9 +647,11 @@ function costear(fila) {
   // Producto sin receta: costo capturado a mano.
   if (linea.receta === null) {
     const k = claveManual(nombre, tam);
+    const conTam = k in estado.costosManuales;
     const manual = estado.costosManuales[k] ?? estado.costosManuales[normalizar(nombre)];
     if (manual != null) {
       linea.insumos = manual;
+      linea.claveCosto = conTam ? k : normalizar(nombre);
       linea.receta = 'Costo capturado a mano';
     } else {
       linea.estado = 'sin-costo';
@@ -661,9 +685,17 @@ function costear(fila) {
     linea.costo = 0; linea.utilidad = 0; linea.margen = null;
   } else {
     // Igual que tu Excel: la comisión entra al costo bruto y luego todo lleva IVA.
-    const comisionUnitaria = precioUnitario * COMISION;
+    // Salvo que hayas marcado que el costo capturado ya los trae adentro.
+    const inc = yaIncluyeDe(linea.claveCosto);
+    linea.yaIncluye = inc;
+
+    const insumosFinal = inc.iva ? linea.insumos : linea.insumos * (1 + IVA);
+    // Si la comisión ya venía en el costo, no se suma otra vez. Si no, se suma
+    // con su propio IVA — ese lo lleva aunque los insumos ya vinieran con él.
+    const comisionUnitaria = inc.comision ? 0 : precioUnitario * COMISION;
     linea.comision = comisionUnitaria * cantidad;
-    linea.costo = (linea.insumos + comisionUnitaria) * (1 + IVA) * cantidad;
+
+    linea.costo = (insumosFinal + comisionUnitaria * (1 + IVA)) * cantidad;
     linea.utilidad = linea.venta - linea.costo;
     linea.margen = linea.venta ? linea.utilidad / linea.venta : null;
   }
@@ -1208,15 +1240,26 @@ function pintarProductos() {
 /* ─────────────────────────── Render: catálogo ─────────────────────────── */
 
 function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, origenPrecio, precioLista) {
-  const comision = (precio || 0) * COMISION;
-  const costoTotal = valor == null ? null : (valor + comision) * (1 + IVA);
-  // El IVA va sobre insumos + comisión, igual que en el Excel.
+  // Si marcaste que el costo ya trae IVA o comisión, no se vuelven a sumar.
+  const inc = yaIncluyeDe(clave);
+  const comision = inc.comision ? 0 : (precio || 0) * COMISION;
+  const costoTotal = valor == null ? null
+    : (inc.iva ? valor : valor * (1 + IVA)) + comision * (1 + IVA);
   const iva = costoTotal == null ? null : costoTotal - valor - comision;
   const margen = costoTotal != null && precio ? (precio - costoTotal) / precio : null;
   const precioPropio = estado.preciosManuales[clave];
 
   const renglon = (etiqueta, monto, clase = '') =>
     `<div class="desglose-fila ${clase}"><span>${etiqueta}</span><span>${pesos(monto)}</span></div>`;
+
+  const interruptores = `
+    <div class="incluye">
+      <span class="incluye-titulo">El costo ya trae</span>
+      <button class="pastilla-switch${inc.iva ? ' prendido' : ''}"
+        data-incluye="${clave}" data-cual="iva">IVA</button>
+      <button class="pastilla-switch${inc.comision ? ' prendido' : ''}"
+        data-incluye="${clave}" data-cual="comision">comisión</button>
+    </div>`;
 
   return `<div class="ficha${pendiente ? ' pendiente' : ''}">
     <div class="ficha-nombre">${nombre}${pendiente ? '' :
@@ -1233,14 +1276,19 @@ function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, o
           value="${precioPropio ?? ''}" placeholder="${precioLista != null ? precioLista.toFixed(2) : '0.00'}">
       </div>
     </div>
+    ${interruptores}
     <div class="ficha-resultado">${
       costoTotal == null ? 'Sin costo: queda fuera del margen' : `
       <div class="desglose">
         ${renglon('Insumos', valor)}
-        ${precio
-          ? renglon(`Comisión ${pct(COMISION, 1)}`, comision)
-          : '<div class="desglose-fila tenue"><span>Comisión</span><span>sin precio de venta</span></div>'}
-        ${renglon(`IVA ${pct(IVA, 0)}`, iva)}
+        ${inc.comision
+          ? '<div class="desglose-fila tenue"><span>Comisión</span><span>ya incluida</span></div>'
+          : precio
+            ? renglon(`Comisión ${pct(COMISION, 1)}`, comision)
+            : '<div class="desglose-fila tenue"><span>Comisión</span><span>sin precio de venta</span></div>'}
+        ${inc.iva && !comision
+          ? '<div class="desglose-fila tenue"><span>IVA</span><span>ya incluido</span></div>'
+          : renglon(`IVA ${pct(IVA, 0)}${inc.iva ? ' de la comisión' : ''}`, iva)}
         ${renglon('Costo final', costoTotal, 'desglose-total')}
         ${precio ? `<div class="desglose-fila desglose-margen">
           <span>Margen sobre ${pesos(precio, 0)}${
@@ -1396,10 +1444,12 @@ function pintarCatalogo() {
       const precioPropio = estado.preciosReceta[r.nombre];
       const precioLista = deMenu ?? r.precioExcel;
       const precio = precioPropio ?? precioLista;
-      const comision = (precio || 0) * COMISION;
-      const costo = (insumos + comision) * (1 + IVA);
+      const inc = yaIncluyeDe(r.nombre);
+      const comision = inc.comision ? 0 : (precio || 0) * COMISION;
+      const costo = (inc.iva ? insumos : insumos * (1 + IVA)) + comision * (1 + IVA);
       const margen = precio ? (precio - costo) / precio : null;
-      const corregida = propio != null || precioPropio != null || mlPropio != null;
+      const corregida = propio != null || precioPropio != null || mlPropio != null
+        || inc.iva || inc.comision;
       return `<tr${corregida ? ' class="fila-corregida"' : ''}>
       <td>${r.nombre}${corregida
   ? ` <button class="revertir" data-revertir="${r.nombre}" title="Volver a los valores del Excel y del menú">revertir</button>`
@@ -1417,7 +1467,13 @@ function pintarCatalogo() {
           .map((t) => `<option value="${t}"${t === sel ? ' selected' : ''}>${ETIQUETA_LECHE[t]}</option>`).join('')
       }</select>` : '<span class="tenue">sin leche</span>'}</td>
       <td class="num">${pesos(insumos)}</td>
-      <td class="num tenue">${precio ? pesos(comision) : '—'}</td>
+      <td class="celda-incluye">
+        <button class="pastilla-switch${inc.iva ? ' prendido' : ''}"
+          data-incluye="${r.nombre}" data-cual="iva" title="El costo ya trae IVA">IVA</button>
+        <button class="pastilla-switch${inc.comision ? ' prendido' : ''}"
+          data-incluye="${r.nombre}" data-cual="comision" title="El costo ya trae comisión">com</button>
+      </td>
+      <td class="num tenue">${inc.comision ? 'incluida' : precio ? pesos(comision) : '—'}</td>
       <td class="num fuerte">${pesos(costo)}</td>
       <td class="num"><input class="celda-num${precioPropio != null ? ' celda-propia' : ''}"
         type="number" step="0.01" min="0" data-precio-receta="${r.nombre}"
@@ -1866,6 +1922,17 @@ document.addEventListener('click', (e) => {
     return;
   }
 
+  const sw = e.target.closest('[data-incluye]');
+  if (sw) {
+    alternarIncluye(sw.dataset.incluye, sw.dataset.cual);
+    const puesto = yaIncluyeDe(sw.dataset.incluye)[sw.dataset.cual];
+    guardar(); pintar();
+    brindis(puesto
+      ? `Ese costo ya trae ${sw.dataset.cual === 'iva' ? 'IVA' : 'comisión'}: no se vuelve a sumar`
+      : `Se le vuelve a sumar ${sw.dataset.cual === 'iva' ? 'el IVA' : 'la comisión'}`);
+    return;
+  }
+
   const atajoDias = e.target.closest('[data-poner-dias]');
   if (atajoDias) {
     gastos().diasAbierto = Number(atajoDias.dataset.ponerDias);
@@ -1914,6 +1981,8 @@ document.addEventListener('click', (e) => {
     delete estado.costosReceta[rev.dataset.revertir];
     delete estado.preciosReceta[rev.dataset.revertir];
     delete estado.mlLeche[rev.dataset.revertir];
+    estado.yaIncluye = { ...estado.yaIncluye };
+    delete estado.yaIncluye[rev.dataset.revertir];
     guardar(); pintar(); brindis('Volvió al Excel y al menú');
     return;
   }

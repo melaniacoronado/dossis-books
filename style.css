@@ -654,6 +654,32 @@ code {
   border-radius: 0; padding: .2rem .5rem;
 }
 
+/* "El costo ya trae IVA / comisión" */
+.incluye { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.incluye-titulo {
+  font-size: .6rem; letter-spacing: .13em; text-transform: uppercase;
+  font-weight: 700; color: var(--tinta-suave); margin-right: .1rem;
+}
+.pastilla-switch {
+  font-family: var(--sans); font-size: .64rem; font-weight: 700;
+  letter-spacing: .04em; padding: .24rem .5rem; cursor: pointer;
+  border: 1.5px solid var(--linea); border-radius: 0; background: none;
+  color: var(--tinta-suave); transition: all .14s; white-space: nowrap;
+}
+.pastilla-switch:hover { border-color: var(--tinta); color: var(--tinta); }
+.pastilla-switch.prendido {
+  background: var(--ocre); border-color: var(--ocre); color: var(--papel);
+}
+.pastilla-switch:focus-visible { outline: 2px solid var(--ocre); outline-offset: 1px; }
+/* En pantallas táctiles el botón crece sin cambiar de aspecto */
+@media (hover: none) {
+  .pastilla-switch { padding-block: .5rem; }
+  .celda-incluye .pastilla-switch { padding-block: .45rem; }
+}
+.celda-incluye { white-space: nowrap; }
+.celda-incluye .pastilla-switch { padding: .18rem .38rem; font-size: .6rem; }
+.celda-incluye .pastilla-switch + .pastilla-switch { margin-left: .2rem; }
+
 .ficha-campos { display: flex; flex-wrap: wrap; gap: .5rem .9rem; }
 .ficha-campo { display: flex; align-items: center; gap: .45rem; }
 .ficha-campo label {

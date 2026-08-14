@@ -53,6 +53,24 @@ costo = (insumos + precio de venta × 2.5% de comisión) × 1.16 de IVA
 utilidad = precio de venta − costo
 ```
 
+### Si el costo que capturaste ya trae IVA o comisión
+
+La fórmula de arriba asume que **insumos va en neto**. Cuando el número que
+capturas ya los trae adentro —por ejemplo la factura de un proveedor, que llega
+con IVA— la app se los sumaría otra vez.
+
+Para eso está **El costo ya trae · IVA · comisión**, en cada ficha de Catálogo y
+en la tabla de recetas. Prendes lo que corresponda y deja de sumarse:
+
+| Marcas | Brownie de $17, se vende a $39 |
+|---|---:|
+| ninguna | $20.85 |
+| IVA | $18.13 |
+| IVA y comisión | $17.00 |
+
+Con IVA prendido, la comisión **sí** sigue llevando el suyo — es un cargo aparte
+que el banco te cobra con impuesto.
+
 La venta siempre sale del `Total` de Polotab, que ya trae los cargos de los
 modificadores. El costo lo arma la app.
 
