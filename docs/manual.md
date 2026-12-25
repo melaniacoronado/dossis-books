@@ -21,21 +21,23 @@ guarda solo en ese navegador.
 
 ### Publicar la app
 
-Ver [`supabase/esquema.sql`](supabase/esquema.sql) para las tablas.
+Ver [`supabase/esquema.sql`](../supabase/esquema.sql) para las tablas.
 
 1. **Supabase** → crea un proyecto → SQL Editor → pega y corre `supabase/esquema.sql`
-2. Settings → API → copia **Project URL** y **anon public** a `data/config.js`
+2. Authentication → Users → **Add user**, para crear tu cuenta
+3. Authentication → apaga los registros públicos. Importa: las políticas dejan pasar
+   a cualquiera que tenga cuenta
+4. Settings → API → copia **Project URL** y **anon public** a `data/config.js`
    *(la `service_role key` nunca va aquí)*
-3. **Vercel** → Import Git Repository → framework **Other** → Deploy
-4. Vercel → Settings → Deployment Protection → activa **Vercel Authentication**
+5. **Vercel** → Import Git Repository → framework **Other** → Deploy
 
-El paso 4 importa: sin login, cualquiera con la URL vería tus costos y márgenes.
-Esa opción hace que el sitio solo abra si estás dentro de tu cuenta de Vercel.
+La página y `data/catalogo.js` (con los costos por receta) son públicos. Las ventas y
+los gastos no: esos viven en Supabase y piden iniciar sesión.
 
 La primera vez que abras la app ya conectada, sube sola a la nube lo que tenías
 guardado en el navegador.
 
-## Las cuatro pantallas
+## Las seis pantallas
 
 | Pantalla | Para qué |
 |---|---|
@@ -43,6 +45,8 @@ guardado en el navegador.
 | **Productos** | Detalle producto por producto, ordenable y filtrable |
 | **Catálogo** | Lo que falta costear y los costos que capturas a mano |
 | **Histórico** | Todos los días cargados, para comparar |
+| **Alertas** | Qué revisar, ordenado por dinero en juego, y tendencias |
+| **Gastos** | Gastos fijos del mes y cuánto hay que vender al día |
 
 ## Cómo se calcula el costo
 
@@ -130,7 +134,7 @@ aplicas con un clic.
 
 Cuando actualices el Excel de costeo:
 
-1. Deja el archivo nuevo en la carpeta `costos/`.
+1. Deja el archivo nuevo en la carpeta `costos/` (no se sube a GitHub).
 2. Corre:
 
 ```bash
@@ -154,8 +158,8 @@ simplemente captúralo en **Catálogo** y ya.
 
 ## Lo que esta app todavía no hace
 
-- **No resta gastos fijos.** Te da utilidad bruta: venta menos insumos. Renta,
-  nómina y demás no entran todavía.
+- **No resta los gastos fijos de la utilidad.** La cifra del día es utilidad bruta:
+  venta menos insumos. Los gastos fijos solo se usan para el punto de equilibrio.
 - **No distingue efectivo de tarjeta.** Cobra 2.5% de comisión a todo, igual que tu
   Excel, porque el reporte de Polotab no trae la forma de pago.
 - **No maneja merma ni desperdicio.**

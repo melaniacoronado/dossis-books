@@ -52,38 +52,35 @@ create table if not exists configuracion (
 
 
 -- ──────────────────────── Permisos (RLS) ────────────────────────
--- Hoy la app no tiene login, así que el navegador entra como 'anon' y
--- necesita poder leer y escribir. Esto es seguro SOLO si el sitio está
--- protegido con Vercel Authentication.
+-- Solo entra quien inició sesión. La 'anon key' viaja en el navegador y es
+-- pública, así que sin estas políticas cualquiera podría leer las ventas.
+--
+-- Después de correr esto:
+--   1. Authentication → Users → Add user, para crear tu cuenta
+--   2. Authentication → Sign In / Providers → apaga los registros públicos.
+--      Importa: estas políticas dejan pasar a cualquiera que tenga cuenta.
 
 alter table ventas        enable row level security;
 alter table configuracion enable row level security;
 
-drop policy if exists ventas_abierto on ventas;
-create policy ventas_abierto on ventas
-  for all to anon, authenticated
-  using (true) with check (true);
-
+-- Las de la primera versión, cuando la app no tenía login.
+drop policy if exists ventas_abierto        on ventas;
 drop policy if exists configuracion_abierto on configuracion;
-create policy configuracion_abierto on configuracion
-  for all to anon, authenticated
+
+drop policy if exists ventas_con_sesion on ventas;
+create policy ventas_con_sesion on ventas
+  for all to authenticated
+  using (true) with check (true);
+
+drop policy if exists configuracion_con_sesion on configuracion;
+create policy configuracion_con_sesion on configuracion
+  for all to authenticated
   using (true) with check (true);
 
 
--- ═══════════════════════════════════════════════════════════════════
---  El día que agreguemos login de verdad, se corre esto y cada quien
---  solo alcanza sus propios datos. No hay que migrar nada: basta con
---  llenar 'perfil' con el id de usuario.
---
---    drop policy ventas_abierto on ventas;
---    create policy ventas_propias on ventas
---      for all to authenticated
---      using (perfil = auth.uid()::text)
---      with check (perfil = auth.uid()::text);
---
---    drop policy configuracion_abierto on configuracion;
---    create policy configuracion_propia on configuracion
---      for all to authenticated
---      using (perfil = auth.uid()::text)
---      with check (perfil = auth.uid()::text);
--- ═══════════════════════════════════════════════════════════════════
+-- Comprobación: dos renglones, los dos para 'authenticated'.
+-- Si aparece 'anon' en la columna roles, algo quedó abierto.
+select tablename, policyname, roles
+from pg_policies
+where schemaname = 'public'
+order by tablename;

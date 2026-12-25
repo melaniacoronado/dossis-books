@@ -144,8 +144,20 @@ function almacenSupabase(cfg) {
   return {
     nube: true,
     async leerTodo() {
+      // Supabase entrega máximo 1000 filas por consulta y no avisa si faltaron,
+      // así que las ventas se piden por páginas hasta que una llegue vacía.
+      const leerVentas = async () => {
+        const data = [];
+        for (;;) {
+          const r = await sb.from('ventas').select('*').eq('perfil', perfil)
+            .order('fecha').order('id').range(data.length, data.length + 999);
+          if (r.error) return r;
+          if (!r.data.length) return { data, error: null };
+          data.push(...r.data);
+        }
+      };
       const [ventas, ajustes] = await Promise.all([
-        sb.from('ventas').select('*').eq('perfil', perfil).order('fecha').order('id'),
+        leerVentas(),
         sb.from('configuracion').select('clave, valor').eq('perfil', perfil),
       ]);
       revisar(ventas); revisar(ajustes);
@@ -196,8 +208,20 @@ function almacenSupabase(cfg) {
   };
 }
 
+/** Datos ficticios en memoria: no lee ni escribe la base ni el navegador. */
+function almacenDemo() {
+  const nada = async () => {};
+  return {
+    nube: false,
+    demo: true,
+    async leerTodo() { return window.crearDemo(); },
+    guardarAjustes: nada, reemplazarDias: nada, borrarDia: nada, borrarTodo: nada,
+  };
+}
+
+const MODO_DEMO = new URLSearchParams(location.search).has('demo');
 const cfgSupabase = window.CONFIG_SUPABASE;
-const DB = (cfgSupabase && cfgSupabase.url && cfgSupabase.anonKey && window.supabase)
+const DB = MODO_DEMO ? almacenDemo() : (cfgSupabase && cfgSupabase.url && cfgSupabase.anonKey && window.supabase)
   ? almacenSupabase(cfgSupabase)
   : almacenNavegador();
 
@@ -845,7 +869,7 @@ function alertas() {
     out.push({
       nivel: sinCostear / dias.reduce((s, d) => s + d.venta, 0) > 0.15 ? 'alto' : 'medio',
       tipo: 'sin-costo',
-      titulo: `${prods.size} productos sin costo, ${pesos(sinCostear, 0)} de venta`,
+      titulo: `${prods.size} producto${prods.size > 1 ? 's' : ''} sin costo, ${pesos(sinCostear, 0)} de venta`,
       detalle: 'Quedan fuera del margen, así que tu utilidad real puede ser distinta a la que ves.',
       monto: sinCostear, ir: 'catalogo',
     });
@@ -1725,11 +1749,9 @@ function recibirCSV(archivo) {
 }
 
 function exportarRespaldo() {
-  const blob = new Blob([JSON.stringify({
-    dias: estado.dias, costosManuales: estado.costosManuales,
-    costosModificadores: estado.costosModificadores, jarabe: estado.jarabe,
-    costosReceta: estado.costosReceta, lecheTabla: estado.lecheTabla,
-  }, null, 1)], { type: 'application/json' });
+  const respaldo = { dias: estado.dias };
+  for (const k of AJUSTES) respaldo[k] = estado[k];
+  const blob = new Blob([JSON.stringify(respaldo, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `dossis-books-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
@@ -1777,7 +1799,7 @@ $('#desplegable').addEventListener('click', (e) => {
   if (acc === 'importar') $('#archivo-respaldo').click();
   if (acc === 'salir') cerrarSesion();
   if (acc === 'borrar' && confirm('¿Borrar todos los días y costos capturados? No se puede deshacer.')) {
-    localStorage.removeItem(LLAVE);
+    if (!DB.demo) localStorage.removeItem(LLAVE);
     DB.borrarTodo()
       .then(() => {
         Object.assign(estado, {
@@ -1796,11 +1818,9 @@ $('#archivo-respaldo').addEventListener('change', (e) => {
   lector.onload = () => {
     try {
       const g = JSON.parse(String(lector.result));
-      Object.assign(estado, {
-        dias: g.dias || {}, costosManuales: g.costosManuales || {},
-        costosModificadores: g.costosModificadores || {}, jarabe: g.jarabe || estado.jarabe,
-        costosReceta: g.costosReceta || {}, lecheTabla: g.lecheTabla || {},
-      });
+      estado.dias = g.dias || {};
+      // Los respaldos viejos no traen todos los ajustes: lo que falte se queda como está.
+      for (const k of AJUSTES) if (g[k] != null) estado[k] = g[k];
       const d = Object.keys(estado.dias).sort();
       estado.diaActivo = d[d.length - 1] || null;
       sembrarBase(); pintar();
@@ -2030,6 +2050,7 @@ function pedirSesion() {
         </label>
         <button class="btn btn-solido" type="submit" id="acceso-btn">Entrar</button>
         <p class="acceso-error" id="acceso-error" hidden></p>
+        <a class="acceso-demo" href="?demo">Ver demo con datos ficticios</a>
       </form>`;
 
     const form = $('#form-acceso');
@@ -2077,6 +2098,11 @@ async function cerrarSesion() {
 
 (async () => {
   const velo = $('#cargando');
+  $('#aviso-demo').hidden = !DB.demo;
+  $('#nota-guardado').textContent = DB.nube
+    ? 'Las ventas se guardan en tu base de datos, detrás de tu cuenta.'
+    : DB.demo ? 'En la demo nada se guarda: al recargar vuelve a empezar.'
+      : 'Todo se queda en este navegador. Nada se sube a internet.';
   try {
     // Con base en la nube hay que tener sesión antes de pedir nada.
     if (DB.nube) {

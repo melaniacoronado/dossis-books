@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dossis Books</title>
+<meta name="description" content="Margen diario de una cafetería: cruza las ventas del punto de venta contra el costo de cada receta.">
 <link rel="icon" href="icono.svg" type="image/svg+xml">
 <link rel="icon" href="icono-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="icono-180.png">
@@ -24,6 +25,10 @@
     <p class="cargando-detalle">Trayendo tus datos…</p>
   </div>
 </div>
+
+<p class="aviso-demo" id="aviso-demo" hidden>
+  <b>Demo</b> · ventas y gastos ficticios, nada se guarda. <a href="./">Salir</a>
+</p>
 
 <header class="cabecera">
   <div class="marca">
@@ -66,7 +71,7 @@
       <p>El archivo <code>items_sales.csv</code> con las ventas por producto del día.
          Se calcula el costo de cada bebida contra tu hoja de costeo y te digo cuánto ganaste.</p>
       <button class="btn btn-solido" id="btn-cargar-2">Elegir archivo</button>
-      <p class="vacio-nota">Todo se queda en esta computadora. Nada se sube a internet.</p>
+      <p class="vacio-nota" id="nota-guardado"></p>
     </div>
   </section>
 
@@ -290,6 +295,7 @@
 <script src="data/config.js"></script>
 <script src="data/catalogo.js"></script>
 <script src="data/menu.js"></script>
+<script src="data/demo.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

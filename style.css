@@ -513,7 +513,18 @@ code {
   padding: .3rem .55rem; border-radius: 0; white-space: nowrap;
   opacity: 0; pointer-events: none; transition: opacity .14s;
 }
+/* Cerca de las orillas el globo se ancla a su columna para no salirse de la página */
+.columna:nth-child(-n+4) .columna-globo { left: 0; transform: none; }
+.columna:nth-last-child(-n+4) .columna-globo { left: auto; right: 0; transform: none; }
 .columna:hover .columna-globo { opacity: 1; }
+@media (max-width: 640px) {
+  /* No cabe en pantalla; la tabla de abajo trae los mismos datos */
+  .columnas.alto .columna-globo { display: none; }
+  /* Con muchos días las fechas se enciman: se deja una de cada cuatro */
+  .columnas.alto:has(.columna:nth-child(9)) .columna:not(:nth-last-child(4n+1)) .columna-etiqueta { visibility: hidden; }
+  .columnas.alto .columna:last-child .columna-etiqueta { left: auto; right: 0; transform: none; }
+}
+.pestana { white-space: nowrap; }
 @keyframes subir { from { transform: scaleY(0); } }
 #bloque-hora { padding-bottom: 3.4rem; }
 
@@ -794,6 +805,16 @@ input[type="number"]:focus, input[type="text"]:focus {
 }
 
 .marca-excel { font-style: normal; font-size: .88em; opacity: .6; }
+
+.acceso-demo { font-size: .8rem; font-weight: 600; color: var(--tinta-media); text-underline-offset: 3px; }
+.acceso-demo:hover { color: var(--tinta); }
+
+.aviso-demo {
+  background: var(--tinta); color: var(--papel); text-align: center;
+  font-size: .78rem; padding: .5rem var(--marco);
+}
+.aviso-demo[hidden] { display: none; }
+.aviso-demo a { color: inherit; margin-left: .4rem; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
