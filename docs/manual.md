@@ -104,7 +104,7 @@ This rebuilds `data/catalogo.js`. Loaded days and costs entered by hand are not 
 
 ## When a new product appears in Polotab
 
-If it's a drink that exists in the spreadsheet under another name, add it to the mapping in `app.js` (look for `const MAPEO`). If it's a new product without a recipe, just enter its cost in **Catálogo**.
+If it's a drink that exists in the spreadsheet under another name, add it to the mapping in `motor.js` (look for `const MAPEO`). If it's a new product without a recipe, just enter its cost in **Catálogo**.
 
 ## What the app doesn't do yet
 

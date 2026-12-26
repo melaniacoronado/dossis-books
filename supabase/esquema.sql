@@ -78,6 +78,43 @@ create policy configuracion_con_sesion on configuracion
   using (true) with check (true);
 
 
+-- ─────────────────── Replacing whole days ───────────────────
+-- Deletes and inserts in a single transaction: if anything fails halfway, the
+-- previous sales stay as they were. It runs with the caller's permissions, so
+-- the policies above still apply.
+--
+-- p_dias is { "YYYY-MM-DD": [[date, time, ticket, item, size, modifiers, menu,
+-- quantity, total, employee, channel], ...] }
+
+create or replace function public.reemplazar_dias(p_perfil text, p_dias jsonb)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  -- Two uploads at once would both delete and then both insert. One waits.
+  perform pg_advisory_xact_lock(hashtext('ventas:' || p_perfil));
+
+  delete from public.ventas
+  where perfil = p_perfil
+    and fecha in (select d::date from jsonb_object_keys(p_dias) as d);
+
+  insert into public.ventas (perfil, fecha, hora, folio, item, tamano,
+    modificadores, menu, cantidad, total, empleado, canal)
+  select p_perfil, dia.key::date, l.v->>1, l.v->>2, l.v->>3, l.v->>4,
+    l.v->>5, l.v->>6, (l.v->>7)::numeric, (l.v->>8)::numeric,
+    nullif(l.v->>9, ''), nullif(l.v->>10, '')
+  from jsonb_each(p_dias) as dia
+  cross join lateral jsonb_array_elements(dia.value) with ordinality as l(v, n)
+  order by dia.key, l.n;
+end;
+$$;
+
+revoke execute on function public.reemplazar_dias(text, jsonb) from public, anon;
+grant execute on function public.reemplazar_dias(text, jsonb) to authenticated;
+
+
 -- Check: two rows, both for 'authenticated'.
 -- If 'anon' shows up in the roles column, something was left open.
 select tablename, policyname, roles

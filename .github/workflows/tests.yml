@@ -1,0 +1,42 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/*.test.js
+
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the roles Supabase provides
+        run: psql -v ON_ERROR_STOP=1 -c 'create role anon' -c 'create role authenticated'
+      - name: Apply the schema twice, since it must be safe to re-run
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/esquema.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/esquema.sql
+      - run: psql -f tests/esquema.test.sql
