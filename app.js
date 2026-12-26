@@ -17,6 +17,9 @@ const normalizar = (s) => String(s ?? '')
   .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 
+/** Texto que viene de archivos o de la base, listo para meterse en innerHTML. */
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 const pesos = (n, dec = 2) => new Intl.NumberFormat('es-MX', {
   style: 'currency', currency: 'MXN', minimumFractionDigits: dec, maximumFractionDigits: dec,
 }).format(n || 0);
@@ -278,6 +281,57 @@ function restaurarOcultos() {
   sembrarBase();
 }
 
+/* ── Validación ───────────────────────────────────────────────────────
+   Los respaldos son archivos: pueden venir rotos o alterados. De aquí solo
+   salen los tipos que la app espera; lo demás se descarta.
+   ─────────────────────────────────────────────────────────────────── */
+
+const esObjeto = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+
+const numeroODefecto = (v, defecto) =>
+  (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : defecto);
+
+/** Pasa cada valor por `f` y quita los que regresen null. */
+const mapear = (o, f) => Object.fromEntries(
+  Object.entries(esObjeto(o) ? o : {}).map(([k, v]) => [k, f(v)]).filter(([, v]) => v != null));
+
+const soloNumeros = (o) => mapear(o, (v) => numeroODefecto(v, null));
+
+const LIMPIEZA = {
+  costosManuales: soloNumeros, costosModificadores: soloNumeros, jarabe: soloNumeros,
+  costosReceta: soloNumeros, preciosReceta: soloNumeros, preciosManuales: soloNumeros,
+  costoLeche: soloNumeros, mlLeche: soloNumeros,
+  lecheTabla: (o) => mapear(o, (v) => (TIPOS_LECHE.includes(v) ? v : null)),
+  ocultos: (o) => mapear(o, (v) => (v ? true : null)),
+  yaIncluye: (o) => mapear(o, (v) => (esObjeto(v) ? { iva: !!v.iva, comision: !!v.comision } : null)),
+  margenObjetivo: (v) => numeroODefecto(v, 0.25),
+  gastosFijos: (g) => ({
+    partidas: (Array.isArray(g.partidas) ? g.partidas : []).filter(esObjeto)
+      .map((p) => ({ nombre: String(p.nombre ?? ''), monto: numeroODefecto(p.monto, 0) })),
+    diasAbierto: numeroODefecto(g.diasAbierto, 25),
+  }),
+};
+
+/** Solo los ajustes que vengan en `g`, ya con el tipo correcto. */
+function limpiarAjustes(g) {
+  const out = {};
+  for (const k of AJUSTES) if (g[k] != null) out[k] = LIMPIEZA[k](g[k]);
+  return out;
+}
+
+function limpiarDias(dias) {
+  const out = {};
+  for (const [iso, filas] of Object.entries(esObjeto(dias) ? dias : {})) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || !Array.isArray(filas)) continue;
+    out[iso] = filas.filter(Array.isArray).map((f) => [
+      iso, ...[1, 2, 3, 4, 5, 6].map((i) => String(f[i] ?? '')),
+      numeroODefecto(f[7], 0), numeroODefecto(f[8], 0),
+      ...f.slice(9, 11).map((v) => String(v ?? '')),
+    ]);
+  }
+  return out;
+}
+
 async function cargar() {
   let leido = { dias: {}, ajustes: {} };
   try {
@@ -287,9 +341,11 @@ async function cargar() {
     throw e;
   }
 
-  const g = leido.ajustes || {};
+  const crudo = leido.ajustes || {};
+  const g = limpiarAjustes(crudo);
+  const coco = numeroODefecto(crudo.costoLecheCoco, 0);
   Object.assign(estado, {
-    dias: leido.dias || {},
+    dias: limpiarDias(leido.dias),
     costosManuales: g.costosManuales || {},
     costosModificadores: g.costosModificadores || {},
     jarabe: g.jarabe || estado.jarabe,
@@ -304,7 +360,7 @@ async function cargar() {
     margenObjetivo: g.margenObjetivo ?? 0.25,
     // 'costoLecheCoco' fue el campo suelto de la primera versión.
     costoLeche: g.costoLeche
-      || (g.costoLecheCoco > 0 ? { coco: g.costoLecheCoco } : {}),
+      || (coco > 0 ? { coco } : {}),
     mlLeche: g.mlLeche || {},
     yaIncluye: g.yaIncluye || {},
   });
@@ -1177,7 +1233,7 @@ function pintarDia() {
   $('#barras-categoria').innerHTML = menus.map((m, i) => `
     <div class="barra-fila">
       <div class="barra-pista" style="width:${(Math.abs(m.utilidad) / tope) * 100}%;animation-delay:${i * 45}ms"></div>
-      <div class="barra-nombre">${m.etiqueta}
+      <div class="barra-nombre">${esc(m.etiqueta)}
         <small>${pesos(m.venta, 0)} vendidos${m.sinCosto ? ` · ${pesos(m.sinCosto, 0)} sin costear` : ''}</small>
       </div>
       <div class="barra-valor">${pesos(m.utilidad, 0)}<br>
@@ -1189,7 +1245,7 @@ function pintarDia() {
   const top = [...a.porProducto].sort((x, y) => y.utilidad - x.utilidad).slice(0, 8);
   $('#ranking-productos').innerHTML = top.map((p) => `
     <li>
-      <div class="ranking-nombre">${p.etiqueta}<small>${p.cantidad} pz · ${pesos(p.venta, 0)}</small></div>
+      <div class="ranking-nombre">${esc(p.etiqueta)}<small>${p.cantidad} pz · ${pesos(p.venta, 0)}</small></div>
       <div class="ranking-valor">${pesos(p.utilidad, 0)}<small>${p.margen == null ? '' : pct(p.margen, 0)}</small></div>
     </li>`).join('') || '<p class="vacio-bloque">Sin datos</p>';
 
@@ -1216,7 +1272,7 @@ function pintarProductos() {
   const a = analizar(iso);
   const menus = ['todos', ...new Set(a.lineas.map((l) => l.menu).filter(Boolean))];
   $('#filtros-menu').innerHTML = menus.map((m) =>
-    `<button class="filtro${estado.filtroMenu === m ? ' activo' : ''}" data-menu="${m}">${m === 'todos' ? 'Todo' : m}</button>`).join('');
+    `<button class="filtro${estado.filtroMenu === m ? ' activo' : ''}" data-menu="${esc(m)}">${m === 'todos' ? 'Todo' : esc(m)}</button>`).join('');
 
   // Reagrupa por producto conservando categoría y estado.
   const m = new Map();
@@ -1243,9 +1299,9 @@ function pintarProductos() {
   cuerpo.innerHTML = filas.map((f) => {
     const clase = f.margen == null ? '' : f.margen >= 0.45 ? '' : f.margen >= 0.3 ? 'bajo' : 'malo';
     return `<tr>
-      <td>${f.nombre}${f.tam ? ` <span style="color:var(--tinta-suave)">${f.tam}</span>` : ''}
+      <td>${esc(f.nombre)}${f.tam ? ` <span style="color:var(--tinta-suave)">${esc(f.tam)}</span>` : ''}
         ${f.sinCosto ? '<span class="pastilla pastilla-alerta">sin costo</span>' : ''}
-        <span class="sub-celda">${f.sinCosto ? 'Captúralo en Catálogo' : (f.receta || '')}${f.notas.size ? ` · ${[...f.notas][0]}` : ''}</span></td>
+        <span class="sub-celda">${f.sinCosto ? 'Captúralo en Catálogo' : esc(f.receta)}${f.notas.size ? ` · ${esc([...f.notas][0])}` : ''}</span></td>
       <td class="num">${f.cantidad}</td>
       <td class="num">${pesos(f.venta)}</td>
       <td class="num">${f.sinCosto ? '—' : pesos(f.costo)}</td>
@@ -1280,23 +1336,23 @@ function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, o
     <div class="incluye">
       <span class="incluye-titulo">El costo ya trae</span>
       <button class="pastilla-switch${inc.iva ? ' prendido' : ''}"
-        data-incluye="${clave}" data-cual="iva">IVA</button>
+        data-incluye="${esc(clave)}" data-cual="iva">IVA</button>
       <button class="pastilla-switch${inc.comision ? ' prendido' : ''}"
-        data-incluye="${clave}" data-cual="comision">comisión</button>
+        data-incluye="${esc(clave)}" data-cual="comision">comisión</button>
     </div>`;
 
   return `<div class="ficha${pendiente ? ' pendiente' : ''}">
-    <div class="ficha-nombre">${nombre}${pendiente ? '' :
-    `<button class="borrar-ficha" data-ocultar="${clave}" title="Quitar del catálogo">×</button>`}</div>
-    <div class="ficha-meta">${meta}</div>
+    <div class="ficha-nombre">${esc(nombre)}${pendiente ? '' :
+    `<button class="borrar-ficha" data-ocultar="${esc(clave)}" title="Quitar del catálogo">×</button>`}</div>
+    <div class="ficha-meta">${esc(meta)}</div>
     <div class="ficha-campos">
       <div class="ficha-campo">
         <label>Insumos</label>
-        <input type="number" step="0.01" min="0" data-costo-manual="${clave}" value="${valor ?? ''}" placeholder="0.00">
+        <input type="number" step="0.01" min="0" data-costo-manual="${esc(clave)}" value="${valor ?? ''}" placeholder="0.00">
       </div>
       <div class="ficha-campo">
         <label>Precio</label>
-        <input type="number" step="0.01" min="0" data-precio-manual="${clave}"
+        <input type="number" step="0.01" min="0" data-precio-manual="${esc(clave)}"
           value="${precioPropio ?? ''}" placeholder="${precioLista != null ? precioLista.toFixed(2) : '0.00'}">
       </div>
     </div>
@@ -1320,8 +1376,8 @@ function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, o
           <span class="${margen < (estado.margenObjetivo ?? .25) ? 'malo' : ''}">${pct(margen, 0)}</span></div>` : ''}
       </div>`
     }</div>
-    ${sugerencia ? `<button class="sugerencia" data-sugerir="${clave}" data-valor="${sugerencia.costo}">
-      ¿Es tu <em>${sugerencia.articulo.toLowerCase()}</em>? Usar ${pesos(sugerencia.costo, 0)}
+    ${sugerencia ? `<button class="sugerencia" data-sugerir="${esc(clave)}" data-valor="${sugerencia.costo}">
+      ¿Es tu <em>${esc(sugerencia.articulo.toLowerCase())}</em>? Usar ${pesos(sugerencia.costo, 0)}
     </button>` : ''}
   </div>`;
 }
@@ -1392,7 +1448,7 @@ function pintarCatalogo() {
   $('#bloque-ocultos').hidden = !ocultos.length;
   if (ocultos.length) {
     $('#lista-ocultos').innerHTML = ocultos.sort()
-      .map((k) => `<span class="pastilla-oculto">${k.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())}</span>`)
+      .map((k) => `<span class="pastilla-oculto">${esc(k.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()))}</span>`)
       .join('');
     $('#conteo-ocultos').textContent = ocultos.length === 1
       ? '1 producto quitado del catálogo'
@@ -1429,11 +1485,11 @@ function pintarCatalogo() {
       ${[...vistos].sort().map((k) => {
     const v = estado.costosModificadores[k];
     return `<div class="ficha${v == null ? ' pendiente' : ''}">
-          <div class="ficha-nombre">${k.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())}<button
-            class="borrar-ficha" data-ocultar="${k}" title="Quitar del catálogo">×</button></div>
+          <div class="ficha-nombre">${esc(k.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()))}<button
+            class="borrar-ficha" data-ocultar="${esc(k)}" title="Quitar del catálogo">×</button></div>
           <div class="ficha-campo">
             <label>Costo</label>
-            <input type="number" step="0.01" min="0" data-costo-mod="${k}" value="${v ?? ''}" placeholder="0.00">
+            <input type="number" step="0.01" min="0" data-costo-mod="${esc(k)}" value="${v ?? ''}" placeholder="0.00">
           </div>
           <div class="ficha-resultado">${v == null ? 'Sin definir: no suma al costo' : 'Se suma a los insumos de la bebida'}</div>
         </div>`;
@@ -1563,8 +1619,8 @@ function pintarSenales() {
       <article class="alerta nivel-${a.nivel}">
         <div class="alerta-marca">${ETIQUETA_NIVEL[a.nivel]}</div>
         <div class="alerta-cuerpo">
-          <h4>${a.titulo}</h4>
-          <p>${a.detalle}</p>
+          <h4>${esc(a.titulo)}</h4>
+          <p>${esc(a.detalle)}</p>
         </div>
         <div class="alerta-lado">
           ${a.monto > 0 ? `<span class="alerta-monto">${pesos(a.monto, 0)}</span>` : ''}
@@ -1626,7 +1682,7 @@ function pintarSenales() {
         <h3 class="titulo-bloque">Van subiendo <span class="sub">venta promedio por día</span></h3>
         ${t.suben.length ? `<div class="barras">${t.suben.map((m) => `
           <div class="barra-fila">
-            <span class="barra-nombre">${m.nombre}<small>de ${pesos(m.antes, 0)} a ${pesos(m.ahora, 0)}</small></span>
+            <span class="barra-nombre">${esc(m.nombre)}<small>de ${pesos(m.antes, 0)} a ${pesos(m.ahora, 0)}</small></span>
             <span class="barra-valor sube">+${pesos(m.cambio, 0)}</span>
           </div>`).join('')}</div>` : '<p class="vacio-bloque">Nada creció todavía.</p>'}
       </section>
@@ -1634,7 +1690,7 @@ function pintarSenales() {
         <h3 class="titulo-bloque">Van bajando <span class="sub">venta promedio por día</span></h3>
         ${t.bajan.length ? `<div class="barras">${t.bajan.map((m) => `
           <div class="barra-fila">
-            <span class="barra-nombre">${m.nombre}<small>de ${pesos(m.antes, 0)} a ${pesos(m.ahora, 0)}</small></span>
+            <span class="barra-nombre">${esc(m.nombre)}<small>de ${pesos(m.antes, 0)} a ${pesos(m.ahora, 0)}</small></span>
             <span class="barra-valor baja">${pesos(m.cambio, 0)}</span>
           </div>`).join('')}</div>` : '<p class="vacio-bloque">Nada cayó todavía.</p>'}
       </section>
@@ -1659,7 +1715,7 @@ function pintarGastos() {
   $('#lista-gastos').innerHTML = g.partidas.length
     ? g.partidas.map((p, i) => `<div class="partida">
         <input type="text" class="partida-nombre" data-partida-nombre="${i}"
-          value="${(p.nombre || '').replace(/"/g, '&quot;')}" placeholder="Concepto">
+          value="${esc(p.nombre)}" placeholder="Concepto">
         <input type="number" step="1" min="0" class="partida-monto" data-partida-monto="${i}"
           value="${p.monto || ''}" placeholder="0">
         <button class="borrar-ficha" data-borrar-partida="${i}" title="Quitar partida">×</button>
@@ -1818,9 +1874,10 @@ $('#archivo-respaldo').addEventListener('change', (e) => {
   lector.onload = () => {
     try {
       const g = JSON.parse(String(lector.result));
-      estado.dias = g.dias || {};
+      if (!esObjeto(g) || !esObjeto(g.dias)) throw new Error('sin días');
+      estado.dias = limpiarDias(g.dias);
       // Los respaldos viejos no traen todos los ajustes: lo que falte se queda como está.
-      for (const k of AJUSTES) if (g[k] != null) estado[k] = g[k];
+      Object.assign(estado, limpiarAjustes(g));
       const d = Object.keys(estado.dias).sort();
       estado.diaActivo = d[d.length - 1] || null;
       sembrarBase(); pintar();
@@ -2129,7 +2186,7 @@ async function cerrarSesion() {
     if (velo) {
       velo.innerHTML = `<div class="cargando-caja">
         <p class="cargando-titulo">No pude conectar con la base</p>
-        <p class="cargando-detalle">${e.message}</p>
+        <p class="cargando-detalle">${esc(e.message)}</p>
         <button class="btn btn-solido" onclick="location.reload()">Reintentar</button>
       </div>`;
     }
