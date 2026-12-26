@@ -207,11 +207,8 @@
   <section class="bloque">
     <h3 class="titulo-bloque">Recetas del Excel <span class="sub">costo de insumos por bebida, sin IVA ni comisión</span></h3>
     <p class="nota">
-      Los costos vienen de <em id="nombre-fuente">tu hoja de costeo</em>. Para actualizarlos, reemplaza el archivo en
-      <code>costos/</code> y corre <code>python3 tools/generar_catalogo.py</code>.
-      Los precios vienen del menú de <em id="vigencia-menu">—</em>; se editan en <code>data/menu.js</code>.
-      <b>Puedes corregir cualquier costo</b>: escribe encima de la columna <em>Insumos sin leche</em> y esa receta
-      usará tu número en todos los días. El campo vacío significa que está tomando el del Excel.
+      Para corregir un número, <b>escribe encima</b>. Si lo borras, vuelve al original.
+      Precios del menú de <span id="vigencia-menu">—</span>.
     </p>
     <div class="tabla-envoltura tabla-corta">
       <table class="tabla" id="tabla-recetas">

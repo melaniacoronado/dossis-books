@@ -522,7 +522,6 @@ function pintarCatalogo() {
     </div>`;
 
   // Spreadsheet recipes
-  $('#nombre-fuente').textContent = CAT.fuente;
   $('#vigencia-menu').textContent = MENU.vigencia;
   $('#tabla-recetas tbody').innerHTML = CAT.recetas
     .slice().sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'))
