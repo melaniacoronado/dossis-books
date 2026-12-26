@@ -11,8 +11,8 @@ jobs:
   app:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: node --test tests/*.test.js
@@ -32,7 +32,7 @@ jobs:
       PGUSER: postgres
       PGPASSWORD: postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Create the roles Supabase provides
         run: psql -v ON_ERROR_STOP=1 -c 'create role anon' -c 'create role authenticated'
       - name: Apply the schema twice, since it must be safe to re-run
