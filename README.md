@@ -4,7 +4,7 @@
 
 Built for [Dossis](https://www.instagram.com/dailydossis/), a specialty coffee shop in San Pedro Garza García, Mexico. The POS reports revenue. It doesn't know what a drink costs to make, so it can't tell you whether a good sales day was a profitable one. This app joins the two.
 
-**[Open the demo](https://dossis-books.vercel.app/?demo)**: fictional sales, no account needed. The interface is in Spanish, for the people who use it.
+**[Open the demo](https://dossis-books.vercel.app/?demo)**: fictional sales, no account needed. The interface is in Spanish, for the people who use it, and so are the identifiers in the code.
 
 ![Daily margin screen, with fictional demo data](./docs/daily-margin.jpg)
 
@@ -86,7 +86,7 @@ index.html, style.css, app.js    the app
 data/       generated recipe catalog, menu prices, config, demo data
 tools/      catalog generator, local server
 supabase/   schema and RLS policies
-docs/       user manual (Spanish), screenshots
+docs/       user manual, screenshots
 ```
 
 ## Limits
@@ -97,4 +97,4 @@ docs/       user manual (Spanish), screenshots
 - **Flat commission.** The export doesn't include the payment method, so 2.5% applies to every sale.
 - **No automated tests yet.** The costing engine is where they would matter most.
 
-The full user manual, in Spanish, is in [`docs/manual.md`](./docs/manual.md).
+The full user manual is in [`docs/manual.md`](./docs/manual.md).

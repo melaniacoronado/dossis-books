@@ -1,10 +1,10 @@
-// Precios de lista tomados del menú impreso.
-// Cuando cambies la carta, actualiza este archivo y la vigencia de abajo.
+// List prices taken from the printed menu.
+// When the menu changes, update this file and the "vigencia" date below.
 window.MENU = {
   vigencia: 'marzo 2026',
   fuente: 'Menu Dossis marzo 2026.pdf',
 
-  // Nombre del producto -> precio por tamaño. 'unico' = no se vende por tamaños.
+  // Product name -> price per size. 'unico' = not sold by size.
   bebidas: {
     'ESPRESSO': { unico: 50 },
     'CORTADO': { unico: 60 },
@@ -59,7 +59,7 @@ window.MENU = {
     'CROISSANT DE JAMON Y QUESO': 89,
   },
 
-  // Lo que cobras por cada extra. Es precio, no costo.
+  // What each extra is charged at. This is price, not cost.
   extras: {
     'SHOT ESPRESSO EXTRA': 18,
     'JARABE': 15,
@@ -71,7 +71,7 @@ window.MENU = {
     'PAPITAS': 20,
   },
 
-  // El nombre del menú no siempre es el del POS o el de la receta.
+  // The menu name doesn't always match the POS or the recipe.
   alias: {
     'TISANA': 'TISANA FRUTAL',
     'STRAWBERRY SODA': 'STRAWBERRY FIZZ',

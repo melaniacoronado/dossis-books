@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Servidor local para desarrollo.
+"""Local development server.
 
-Igual que `python3 -m http.server`, pero pidiendo al navegador que no guarde
-nada en cache. Sin esto, http.server solo manda Last-Modified y el navegador
-se queda con la version vieja de app.js o style.css despues de cada cambio.
+Same as `python3 -m http.server`, but asking the browser not to cache anything.
+Without this, http.server only sends Last-Modified and the browser keeps the old
+app.js or style.css after every change.
 
-Uso:  python3 tools/servidor.py [puerto]
+Usage:  python3 tools/servidor.py [port]
 """
 import sys
 from functools import partial
@@ -22,7 +22,7 @@ class SinCache(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def log_message(self, formato, *args):
-        # Solo lo que importa: errores.
+        # Only what matters: errors.
         if not args or not str(args[1]).startswith("2"):
             super().log_message(formato, *args)
 
@@ -30,5 +30,5 @@ class SinCache(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     puerto = int(sys.argv[1]) if len(sys.argv) > 1 else 4173
     manejador = partial(SinCache, directory=str(RAIZ))
-    print(f"Dossis Books en http://localhost:{puerto}  (sin cache)")
+    print(f"Dossis Books at http://localhost:{puerto}  (no cache)")
     ThreadingHTTPServer(("", puerto), manejador).serve_forever()

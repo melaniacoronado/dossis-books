@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Lee el Excel de costeo de Dossis y emite data/catalogo.js para la app web.
+"""Reads the Dossis cost spreadsheet and writes data/catalogo.js for the web app.
 
-Uso:  python3 tools/generar_catalogo.py [ruta_del_excel]
-Sin argumento toma el archivo mas reciente de costos/.
+Usage:  python3 tools/generar_catalogo.py [path_to_spreadsheet]
+Without an argument it takes the most recent file in costos/.
 """
 import json
 import re
@@ -16,20 +16,20 @@ import openpyxl
 import openpyxl.reader.excel as _xre
 from openpyxl.utils import column_index_from_string
 
-# El libro trae un drawing roto que revienta a openpyxl al abrirlo.
+# The workbook has a broken drawing that crashes openpyxl on open.
 _xre.find_images = lambda *a, **k: ([], [])
 
 RAIZ = Path(__file__).resolve().parent.parent
 HOJA_BEBIDAS = "Costeo de Bebidas"
 HOJA_PAN = "Costeo Pan Dulce"
 
-# Layout de "Costeo de Bebidas" (indices 0-based de pandas)
+# Layout of the "Costeo de Bebidas" sheet (0-based pandas indexes)
 COL_NOMBRE, COL_ML, COL_TIPO = 0, 1, 2
-# Bajo el encabezado LECHE van 5 columnas: los ml y luego el costo de esos
-# mismos ml con cada tipo de leche.
+# Under the LECHE header there are 5 columns: the ml, then the cost of those
+# same ml with each type of milk.
 COL_ML_LECHE = 11
 COL_LECHE = {"entera": 12, "deslactosada": 13, "almendras": 14, "avena": 15}
-# Costo por ml de cada leche, en el bloque de ingredientes de arriba.
+# Cost per ml of each milk, in the ingredient block at the top.
 COL_LECHE_UNITARIO = {"entera": 4, "deslactosada": 5, "almendras": 6, "avena": 7}
 COL_COMISION, COL_COSTO_BRUTO, COL_PRECIO = 110, 111, 114
 FILA_COSTO_UNITARIO = 4
@@ -77,7 +77,7 @@ def leer_bebidas(ruta):
         if pd.isna(nombre) or pd.isna(bruto):
             continue
 
-        # La formula de COSTO BRUTO revela cual leche se tomo como base.
+        # The COSTO BRUTO formula reveals which milk was used as the base.
         formula = ws.cell(row=i + 1, column=COL_COSTO_BRUTO + 1).value
         leche_base = None
         if isinstance(formula, str):
@@ -86,8 +86,8 @@ def leer_bebidas(ruta):
                 if col in usadas:
                     leche_base = etiqueta
 
-        # El Excel deja huecos (los smoothies solo costean una leche), pero los ml
-        # siempre estan, asi que completamos las cuatro con el costo por ml.
+        # The spreadsheet has gaps (smoothies only cost one milk), but the ml are
+        # always there, so all four are filled in from the cost per ml.
         ml_leche = df.iloc[i, COL_ML_LECHE]
         ml_leche = float(ml_leche) if pd.notna(ml_leche) else 0.0
         leches = {}
@@ -109,10 +109,10 @@ def leer_bebidas(ruta):
         if oz is None:
             oz = {354: 12, 472: 16, 592: 20}.get(ml)
 
-        # Costo de insumos SIN comision: la app la recalcula sobre el precio real
-        # del ticket. Y SIN leche: el Excel mete una leche fija en COSTO BRUTO
-        # (casi siempre avena), pero la app suma la del ticket, asi que aqui se
-        # la quitamos para que no se cobre dos veces.
+        # Ingredient cost WITHOUT commission: the app recomputes it from the real
+        # ticket price. And WITHOUT milk: the spreadsheet puts a fixed milk in
+        # COSTO BRUTO (almost always oat), but the app adds the one on the ticket,
+        # so it is removed here to avoid counting it twice.
         insumos = round(float(bruto) - comision, 4)
         costo_leche_excel = leches.get(leche_base, 0.0) if leche_base else 0.0
 
@@ -129,8 +129,8 @@ def leer_bebidas(ruta):
             "precioExcel": float(df.iloc[i, COL_PRECIO]) if pd.notna(df.iloc[i, COL_PRECIO]) else None,
         })
 
-    # El libro arrastra versiones viejas de la misma bebida (p.ej. dos CHAI LATTE 16).
-    # Nos quedamos con la de mas abajo, que es la ultima que costearon.
+    # The workbook carries old versions of the same drink (e.g. two CHAI LATTE 16).
+    # Keep the lowest one, which is the last one costed.
     unicas = {}
     for r in recetas:
         unicas[(r["base"], r["oz"], r["frio"], r["variante"])] = r
@@ -148,12 +148,12 @@ def leer_insumos(ruta):
 
 
 def leer_pan(ruta):
-    """Lee la hoja de pan bloque por bloque.
+    """Reads the pastry sheet block by block.
 
-    La hoja trae varias tablas con DOS layouts distintos: en unas COSTO BRUTO
-    esta en la columna 2, en otras hay un 'Cantidad' de por medio y COSTO BRUTO
-    cae en la 3. Por eso localizamos la columna por su encabezado en vez de
-    adivinarla: si no, una cantidad se cuela como si fuera el costo.
+    The sheet has several tables with TWO different layouts: in some COSTO BRUTO
+    is column 2, in others a 'Cantidad' sits in between and COSTO BRUTO lands in
+    column 3. That's why the column is located by its header instead of guessed:
+    otherwise a quantity slips in as if it were the cost.
     """
     df = pd.read_excel(ruta, sheet_name=HOJA_PAN, header=None)
     ignorar = {"ARTICULO", "ITEM", "MAMA", "PUDDING", "ALMAZA", "TOTAL", "CANTIDAD"}
@@ -191,7 +191,7 @@ def leer_pan(ruta):
         out.setdefault(clave, {"costo": costo, "precio": precio})
 
     for nombre, viejo, nuevo, fila in conflictos:
-        print(f"  ! '{nombre}' aparece con {viejo} y con {nuevo} (fila {fila}); me quedo con {viejo}")
+        print(f"  ! '{nombre}' appears as {viejo} and as {nuevo} (row {fila}); keeping {viejo}")
     return out
 
 
@@ -211,12 +211,12 @@ def main():
 
     destino = RAIZ / "data" / "catalogo.js"
     destino.write_text(
-        "// Generado por tools/generar_catalogo.py — no editar a mano.\n"
+        "// Generated by tools/generar_catalogo.py. Do not edit by hand.\n"
         "window.CATALOGO = " + json.dumps(catalogo, ensure_ascii=False, indent=1) + ";\n",
         encoding="utf-8")
 
-    print(f"{destino.relative_to(RAIZ)}: {len(catalogo['recetas'])} recetas, "
-          f"{len(catalogo['pan'])} panes, {len(catalogo['insumos'])} insumos")
+    print(f"{destino.relative_to(RAIZ)}: {len(catalogo['recetas'])} recipes, "
+          f"{len(catalogo['pan'])} pastries, {len(catalogo['insumos'])} ingredients")
 
 
 if __name__ == "__main__":

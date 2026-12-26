@@ -1,18 +1,18 @@
 -- ═══════════════════════════════════════════════════════════════════
---  Dossis · esquema de la base
+--  Dossis · database schema
 --
---  Cómo correrlo:
---    Supabase → SQL Editor → New query → pega todo esto → Run
+--  How to run it:
+--    Supabase → SQL Editor → New query → paste all of this → Run
 --
---  Se puede correr varias veces sin romper nada.
+--  It is safe to run more than once.
 -- ═══════════════════════════════════════════════════════════════════
 
 
--- ─────────────────────────── Ventas ───────────────────────────
--- Una fila por línea de ticket. Un día normal son ~150 filas.
--- 'empleado' y 'canal' vienen en el CSV de Polotab y todavía no los usa
--- la app, pero se guardan porque no cuestan nada y sirven para rastrear
--- cosas como una venta cobrada en $0.
+-- ─────────────────────────── Sales ───────────────────────────
+-- One row per ticket line. A normal day is about 150 rows.
+-- 'empleado' (employee) and 'canal' (channel) come in the Polotab CSV. The app
+-- doesn't use them yet, but they cost nothing to keep and help trace things
+-- like a sale charged at $0.
 
 create table if not exists ventas (
   id             bigint generated always as identity primary key,
@@ -34,13 +34,13 @@ create table if not exists ventas (
 create index if not exists ventas_fecha_idx on ventas (perfil, fecha);
 
 
--- ─────────────────────── Configuración ───────────────────────
--- Llave/valor. Refleja exactamente lo que la app guardaba en el navegador:
---   costosManuales        costo de insumos de productos sin receta
---   costosModificadores   costo de cada modificador
---   costosReceta          correcciones a mano sobre el costo del Excel
---   jarabe                costo del shot de jarabe por tamaño
---   lecheTabla            leche elegida por renglón en la tabla de recetas
+-- ─────────────────────── Settings ───────────────────────
+-- Key/value. Mirrors the settings the app keeps in the browser, such as:
+--   costosManuales        ingredient cost of products without a recipe
+--   costosModificadores   cost of each modifier
+--   costosReceta          manual corrections to the spreadsheet cost
+--   jarabe                cost of a syrup shot per size
+--   lecheTabla            milk selected per row in the recipe table
 
 create table if not exists configuracion (
   perfil          text not null default 'dossis',
@@ -51,19 +51,19 @@ create table if not exists configuracion (
 );
 
 
--- ──────────────────────── Permisos (RLS) ────────────────────────
--- Solo entra quien inició sesión. La 'anon key' viaja en el navegador y es
--- pública, así que sin estas políticas cualquiera podría leer las ventas.
+-- ──────────────────────── Permissions (RLS) ────────────────────────
+-- Only signed-in users get in. The anon key ships to the browser and is public,
+-- so without these policies anyone could read the sales.
 --
--- Después de correr esto:
---   1. Authentication → Users → Add user, para crear tu cuenta
---   2. Authentication → Sign In / Providers → apaga los registros públicos.
---      Importa: estas políticas dejan pasar a cualquiera que tenga cuenta.
+-- After running this:
+--   1. Authentication → Users → Add user, to create your account
+--   2. Authentication → Sign In / Providers → turn off public sign-ups.
+--      This matters: these policies let in anyone who has an account.
 
 alter table ventas        enable row level security;
 alter table configuracion enable row level security;
 
--- Las de la primera versión, cuando la app no tenía login.
+-- From the first version, when the app had no login.
 drop policy if exists ventas_abierto        on ventas;
 drop policy if exists configuracion_abierto on configuracion;
 
@@ -78,8 +78,8 @@ create policy configuracion_con_sesion on configuracion
   using (true) with check (true);
 
 
--- Comprobación: dos renglones, los dos para 'authenticated'.
--- Si aparece 'anon' en la columna roles, algo quedó abierto.
+-- Check: two rows, both for 'authenticated'.
+-- If 'anon' shows up in the roles column, something was left open.
 select tablename, policyname, roles
 from pg_policies
 where schemaname = 'public'

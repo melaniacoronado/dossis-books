@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════
-   Dossis Books · margen diario
-   Cruza el reporte de ventas de Polotab contra la hoja de costeo.
+   Dossis Books · daily margin
+   Matches the Polotab sales report against the cost spreadsheet.
    ═══════════════════════════════════════════════════════════════════ */
 
 const CAT = window.CATALOGO;
@@ -8,7 +8,7 @@ const MENU = window.MENU;
 const IVA = CAT.iva;
 const COMISION = CAT.comision;
 
-/* ─────────────────────────── Utilidades ─────────────────────────── */
+/* ─────────────────────────── Utilities ─────────────────────────── */
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -17,7 +17,7 @@ const normalizar = (s) => String(s ?? '')
   .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 
-/** Texto que viene de archivos o de la base, listo para meterse en innerHTML. */
+/** Text from files or the database, made safe for innerHTML. */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const pesos = (n, dec = 2) => new Intl.NumberFormat('es-MX', {
@@ -48,43 +48,43 @@ function brindis(texto) {
   brindis._t = setTimeout(() => { el.hidden = true; }, 2800);
 }
 
-/* ─────────────────────────── Persistencia ─────────────────────────── */
+/* ─────────────────────────── Persistence ─────────────────────────── */
 
 const LLAVE = 'dossis.margen.v1';
 
 const estado = {
-  dias: {},                  // 'AAAA-MM-DD' -> [[fechaISO, hora, folio, item, tam, mods, menu, cant, total], ...]
-  costosManuales: {},        // clave de producto -> costo de insumos
-  costosModificadores: {},   // nombre normalizado -> costo
+  dias: {},                  // 'YYYY-MM-DD' -> [[ISO date, time, ticket, item, size, mods, menu, qty, total], ...]
+  costosManuales: {},        // product key -> ingredient cost
+  costosModificadores: {},   // normalized name -> cost
   jarabe: { 12: 8.80, 16: 12.61, 20: 16.13 },
-  costosReceta: {},          // nombre de receta -> insumos corregidos a mano (pisa al Excel)
-  preciosReceta: {},         // nombre de receta -> precio de lista corregido (pisa al menú)
-  preciosManuales: {},       // clave de producto -> precio de lista corregido
-  lecheTabla: {},            // nombre de receta -> leche elegida en la tabla de Catálogo
-  ocultos: {},               // clave -> true. Productos y modificadores que borraste
-                             // del catálogo. Hace falta recordarlos: si no, el
-                             // sembrado del Excel los volvería a meter en cada carga.
-  gastosFijos: null,         // { partidas: [{nombre, monto}], diasAbierto }. En null
-                             // significa "nunca configurado": se siembra al arrancar.
-  margenObjetivo: 0.25,      // debajo de esto, un producto sale como alerta
-  costoLeche: {},            // tipo de leche -> pesos por litro. Vacío = el del Excel.
-                             // La de coco solo existe aquí: el Excel no la tiene.
-  mlLeche: {},               // nombre de receta -> ml de leche corregidos a mano
-  yaIncluye: {},             // clave -> { iva, comision }. Marca los costos que
-                             // capturaste ya con IVA o comisión adentro, para no
-                             // volvérselos a sumar.
+  costosReceta: {},          // recipe name -> ingredient cost corrected by hand (overrides the spreadsheet)
+  preciosReceta: {},         // recipe name -> corrected list price (overrides the menu)
+  preciosManuales: {},       // product key -> corrected list price
+  lecheTabla: {},            // recipe name -> milk picked in the Catálogo table
+  ocultos: {},               // key -> true. Products and modifiers removed from the
+                             // catalog. They have to be remembered: otherwise seeding
+                             // from the spreadsheet would bring them back on every load.
+  gastosFijos: null,         // { partidas: [{nombre, monto}], diasAbierto }. null
+                             // means "never configured": it is seeded on startup.
+  margenObjetivo: 0.25,      // below this, a product raises an alert
+  costoLeche: {},            // milk type -> pesos per liter. Empty = the spreadsheet's.
+                             // Coconut only exists here: the spreadsheet lacks it.
+  mlLeche: {},               // recipe name -> ml of milk corrected by hand
+  yaIncluye: {},             // key -> { iva, comision }. Marks costs that were
+                             // entered with VAT or commission already inside, so
+                             // they aren't added a second time.
   diaActivo: null,
   filtroMenu: 'todos',
   orden: { col: 'utilidad', asc: false },
 };
 
-// Lo que se persiste, además de los días.
+// What gets persisted, besides the days.
 const AJUSTES = ['costosManuales', 'costosModificadores', 'jarabe', 'costosReceta',
   'preciosReceta', 'preciosManuales', 'lecheTabla', 'ocultos', 'gastosFijos',
   'margenObjetivo', 'costoLeche', 'mlLeche', 'yaIncluye'];
 
-// Punto de partida cuando nunca has configurado tus gastos. Van en cero para
-// que sean un formulario a llenar, no una cifra inventada.
+// Starting point when expenses were never configured. All zero, so it reads as
+// a form to fill in rather than a made-up figure.
 const GASTOS_INICIALES = {
   partidas: [
     { nombre: 'Renta', monto: 0 },
@@ -97,13 +97,13 @@ const GASTOS_INICIALES = {
   diasAbierto: 25,
 };
 
-// Cliente de Supabase, para el login. Lo llena almacenSupabase().
+// Supabase client, for the login. Set by almacenSupabase().
 let SB = null;
 
-/* ── Almacén ──────────────────────────────────────────────────────────
-   Dos implementaciones con la misma interfaz. Si hay credenciales de
-   Supabase se usa la nube; si no, el navegador. Así la app sigue
-   funcionando aunque la base no esté configurada o no responda.
+/* ── Storage ──────────────────────────────────────────────────────────
+   Several implementations behind one interface. With Supabase credentials it
+   uses the cloud; without them, the browser. That way the app keeps
+   working even if the database isn't configured.
    ─────────────────────────────────────────────────────────────────── */
 
 function almacenNavegador() {
@@ -140,15 +140,15 @@ function almacenSupabase(cfg) {
   const revisar = ({ error }) => { if (error) throw new Error(error.message); };
   SB = sb;
 
-  // Una línea de venta en la base -> los 9 campos que usa la app.
+  // One sales row in the database -> the 9 fields the app uses.
   const aFila = (v) => [v.fecha, v.hora || '', v.folio || '', v.item || '',
     v.tamano || '', v.modificadores || '', v.menu || '', Number(v.cantidad) || 0, Number(v.total) || 0];
 
   return {
     nube: true,
     async leerTodo() {
-      // Supabase entrega máximo 1000 filas por consulta y no avisa si faltaron,
-      // así que las ventas se piden por páginas hasta que una llegue vacía.
+      // Supabase returns at most 1000 rows per query and doesn't say if any are
+      // missing, so sales are requested in pages until one comes back empty.
       const leerVentas = async () => {
         const data = [];
         for (;;) {
@@ -178,7 +178,7 @@ function almacenSupabase(cfg) {
       if (filas.length) revisar(await sb.from('configuracion').upsert(filas, { onConflict: 'perfil,clave' }));
     },
 
-    // Subir un CSV reemplaza esos días completos: volver a subirlo no duplica.
+    // Uploading a CSV replaces those whole days: re-uploading never duplicates.
     async reemplazarDias(porDia) {
       const fechas = Object.keys(porDia);
       if (!fechas.length) return;
@@ -194,7 +194,7 @@ function almacenSupabase(cfg) {
           });
         }
       }
-      // Supabase se atraganta con lotes muy grandes; van de 500 en 500.
+      // Supabase chokes on very large batches, so rows go 500 at a time.
       for (let i = 0; i < filas.length; i += 500) {
         revisar(await sb.from('ventas').insert(filas.slice(i, i + 500)));
       }
@@ -211,7 +211,7 @@ function almacenSupabase(cfg) {
   };
 }
 
-/** Datos ficticios en memoria: no lee ni escribe la base ni el navegador. */
+/** Fictional data in memory: never reads or writes the database or the browser. */
 function almacenDemo() {
   const nada = async () => {};
   return {
@@ -228,11 +228,11 @@ const DB = MODO_DEMO ? almacenDemo() : (cfgSupabase && cfgSupabase.url && cfgSup
   ? almacenSupabase(cfgSupabase)
   : almacenNavegador();
 
-/* ── Guardado ─────────────────────────────────────────────────────── */
+/* ── Saving ─────────────────────────────────────────────────────── */
 
 let pendienteGuardar = null;
 
-/** Guarda los ajustes. Junta los cambios seguidos en una sola escritura. */
+/** Saves the settings. Groups consecutive changes into a single write. */
 function guardar() {
   clearTimeout(pendienteGuardar);
   pendienteGuardar = setTimeout(async () => {
@@ -246,17 +246,17 @@ function guardar() {
   }, 300);
 }
 
-/** Espera a que termine cualquier guardado pendiente. */
+/** Waits for any pending save to finish. */
 async function guardarYa() {
   clearTimeout(pendienteGuardar);
   const parcial = {};
   for (const k of AJUSTES) parcial[k] = estado[k];
-  try { await DB.guardarAjustes(parcial); } catch (e) { /* ya se avisó */ }
+  try { await DB.guardarAjustes(parcial); } catch (e) { /* already reported */ }
 }
 
 function sembrarBase() {
-  // El pan dulce ya viene costeado en el Excel: siembra los que falten.
-  // Los que borraste del catálogo se respetan y no vuelven.
+  // Pastries are already costed in the spreadsheet: seed the missing ones.
+  // Anything removed from the catalog is respected and doesn't come back.
   for (const [nombre, d] of Object.entries(CAT.pan)) {
     const k = normalizar(nombre);
     if (!(k in estado.costosManuales) && !estado.ocultos[k]) estado.costosManuales[k] = d.costo;
@@ -266,7 +266,7 @@ function sembrarBase() {
   }
 }
 
-/** Borra un producto o modificador del catálogo. Se puede restaurar. */
+/** Removes a product or modifier from the catalog. It can be restored. */
 function ocultar(clave) {
   estado.ocultos[clave] = true;
   delete estado.costosManuales[clave];
@@ -281,9 +281,9 @@ function restaurarOcultos() {
   sembrarBase();
 }
 
-/* ── Validación ───────────────────────────────────────────────────────
-   Los respaldos son archivos: pueden venir rotos o alterados. De aquí solo
-   salen los tipos que la app espera; lo demás se descarta.
+/* ── Validation ───────────────────────────────────────────────────────
+   Backups are files: they can arrive broken or tampered with. Only the
+   types the app expects get past here; everything else is dropped.
    ─────────────────────────────────────────────────────────────────── */
 
 const esObjeto = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
@@ -291,7 +291,7 @@ const esObjeto = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
 const numeroODefecto = (v, defecto) =>
   (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : defecto);
 
-/** Pasa cada valor por `f` y quita los que regresen null. */
+/** Runs each value through `f` and drops the ones that return null. */
 const mapear = (o, f) => Object.fromEntries(
   Object.entries(esObjeto(o) ? o : {}).map(([k, v]) => [k, f(v)]).filter(([, v]) => v != null));
 
@@ -312,7 +312,7 @@ const LIMPIEZA = {
   }),
 };
 
-/** Solo los ajustes que vengan en `g`, ya con el tipo correcto. */
+/** Only the settings present in `g`, already with the right type. */
 function limpiarAjustes(g) {
   const out = {};
   for (const k of AJUSTES) if (g[k] != null) out[k] = LIMPIEZA[k](g[k]);
@@ -354,11 +354,11 @@ async function cargar() {
     preciosManuales: g.preciosManuales || {},
     lecheTabla: g.lecheTabla || {},
     ocultos: g.ocultos || {},
-    // Solo se siembra la primera vez. Si ya lo configuraste y borraste todo,
-    // se respeta que esté vacío.
+    // Seeded only the first time. If it was configured and then emptied,
+    // it stays empty.
     gastosFijos: g.gastosFijos || JSON.parse(JSON.stringify(GASTOS_INICIALES)),
     margenObjetivo: g.margenObjetivo ?? 0.25,
-    // 'costoLecheCoco' fue el campo suelto de la primera versión.
+    // 'costoLecheCoco' was a standalone field in the first version.
     costoLeche: g.costoLeche
       || (coco > 0 ? { coco } : {}),
     mlLeche: g.mlLeche || {},
@@ -369,7 +369,7 @@ async function cargar() {
   return leido;
 }
 
-/** Si la nube está vacía y hay datos viejos en este navegador, los sube. */
+/** If the cloud is empty and this browser holds older data, uploads it. */
 async function migrarDesdeNavegador() {
   let viejo;
   try { viejo = JSON.parse(localStorage.getItem(LLAVE) || 'null'); } catch (e) { return false; }
@@ -386,7 +386,7 @@ async function migrarDesdeNavegador() {
   return true;
 }
 
-/* ─────────────────────────── Lectura del CSV ─────────────────────────── */
+/* ─────────────────────────── CSV parsing ─────────────────────────── */
 
 function leerCSV(texto) {
   const filas = [];
@@ -442,7 +442,7 @@ function importarPolotab(texto) {
       f[idx['Menu']] || '',
       Number(f[idx['Cantidad']]) || 0,
       Number(f[idx['Total']]) || 0,
-      // Opcionales: no los usa el cálculo, pero se guardan en la base.
+      // Optional: the calculation doesn't use them, but they are stored.
       opcional('Nombre Empleado', f),
       opcional('Canal', f),
     ]);
@@ -451,7 +451,7 @@ function importarPolotab(texto) {
   return porDia;
 }
 
-/* ─────────────────────────── Mapeo POS → receta ─────────────────────────── */
+/* ─────────────────────────── POS → recipe mapping ─────────────────────────── */
 
 const MAPEO = {
   'CAPPUCCINO': { base: 'CAPPUCCINO' },
@@ -483,7 +483,7 @@ const MAPEO = {
   'TISANA FRUTAL': { base: 'TISANA FRUTAL' },
   'CACAO PROTEIN SMOOTHIE': { base: 'CACAO PROTEIN SMOOTHIE' },
   'STRAWBERRY COLLAGEN SMOOTHIE': { base: 'STRAWBERRY COLLAGEN SMOOTHIE' },
-  // Lattes de sabor: no tienen fila propia, son el latte base más un shot de jarabe.
+  // Flavored lattes have no row of their own: base latte plus a syrup shot.
   'VANILLA LATTE': { base: 'LATTE', jarabe: 1 },
   'CARAMEL LATTE': { base: 'LATTE', jarabe: 1 },
   'SALTED CARAMEL LATTE': { base: 'LATTE', jarabe: 1 },
@@ -507,8 +507,8 @@ const ETIQUETA_LECHE = {
   avena: 'Avena', coco: 'Coco',
 };
 
-// Precio por litro que trae el Excel. Las columnas ahí se llaman 'LECHE E',
-// 'LECHE AL'… y guardan el costo por mililitro. La de coco no existe.
+// Price per liter from the spreadsheet. Its columns are called 'LECHE E',
+// 'LECHE AL'… and hold the cost per milliliter. Coconut isn't there.
 const PRECIO_LECHE_EXCEL = (() => {
   const col = { 'LECHE E': 'entera', 'LECHE D': 'deslactosada', 'LECHE AL': 'almendras' };
   const out = {};
@@ -519,20 +519,20 @@ const PRECIO_LECHE_EXCEL = (() => {
   return out;
 })();
 
-/** Lo que te cuesta el litro: el tuyo si lo capturaste, si no el del Excel. */
+/** Cost per liter: the one entered by hand, otherwise the spreadsheet's. */
 function precioLitro(tipo) {
   const propio = estado.costoLeche && estado.costoLeche[tipo];
   if (propio > 0) return propio;
   return PRECIO_LECHE_EXCEL[tipo] ?? null;
 }
 
-/** ¿El costo capturado para esta clave ya trae IVA o comisión adentro? */
+/** Does the cost entered for this key already include VAT or commission? */
 function yaIncluyeDe(clave) {
   const v = clave && estado.yaIncluye ? estado.yaIncluye[clave] : null;
   return { iva: !!(v && v.iva), comision: !!(v && v.comision) };
 }
 
-/** Prende o apaga una de las dos banderas y limpia la entrada si queda vacía. */
+/** Toggles one of the two flags and removes the entry if it ends up empty. */
 function alternarIncluye(clave, cual) {
   const actual = yaIncluyeDe(clave);
   const nuevo = { ...actual, [cual]: !actual[cual] };
@@ -541,18 +541,18 @@ function alternarIncluye(clave, cual) {
   else delete estado.yaIncluye[clave];
 }
 
-/** Mililitros de leche de una receta: los tuyos si los corregiste, si no los del Excel. */
+/** Milliliters of milk in a recipe: corrected by hand, otherwise the spreadsheet's. */
 function mlDe(receta) {
   const propio = estado.mlLeche && estado.mlLeche[receta.nombre];
   return propio != null ? propio : (receta.mlLeche || 0);
 }
 
 /**
- * Costo de cada leche para una receta, prorrateado por sus mililitros.
+ * Cost of each milk for a recipe, prorated by its milliliters.
  *
- * Se recalcula siempre desde los ml y el precio por litro en vez de leer los
- * valores que trae el catálogo: así una corrección se refleja de golpe. Da
- * idéntico al Excel cuando no has corregido nada.
+ * Always recomputed from the ml and the price per liter instead of reading the
+ * catalog's values, so a correction shows up everywhere at once. Matches the
+ * spreadsheet exactly when nothing has been corrected.
  */
 function lechesDe(receta) {
   const ml = mlDe(receta);
@@ -564,7 +564,7 @@ function lechesDe(receta) {
   }
   return out;
 }
-// Con la que se costea cuando el ticket no dice cual.
+// Used for costing when the ticket doesn't say which milk.
 const LECHE_PREDETERMINADA = 'entera';
 
 const JARABES = /^(VAINILLA|CARAMELO|CARAMEL|AVELLANA|HAZELNUT|MIEL|HONEY|LAVANDA|PISTACHE|COCONUT|COCO SYRUP|CANELA|CINNAMON|CHOCOLATE|BISCOFF|MOCHA)$/;
@@ -576,7 +576,7 @@ const MODIFICADORES_BASE = {
   'SHOT EXTRA': 9.24,
 };
 
-/** Modificadores que solo dirigen la receta, no cuestan aparte. */
+/** Modifiers that only steer the recipe and have no cost of their own. */
 const SIN_COSTO_PROPIO = /^(FRIO|CALIENTE|PARA LLEVAR|AQUI|SIN AZUCAR|SIN HIELO|EXTRA HIELO|POCO HIELO)$/;
 
 function partirModificadores(txt) {
@@ -615,12 +615,12 @@ function costoJarabe(oz) {
   return estado.jarabe[oz] ?? estado.jarabe[16];
 }
 
-/** Clave con la que se guarda el costo manual de un producto sin receta. */
+/** Key under which the manual cost of a product without a recipe is stored. */
 const claveManual = (nombre, tam) => normalizar(tam ? `${nombre} ${tam}` : nombre);
 
 const PALABRAS_VACIAS = new Set(['DE', 'CON', 'Y', 'O', 'LA', 'EL', 'LOS', 'LAS', 'PZS', 'PZ', 'ML', 'GR']);
 
-/** Precio de lista del menú. `tam` puede venir como '16oz', '16 oz' o vacío. */
+/** List price from the menu. `tam` can be '16oz', '16 oz' or empty. */
 function precioMenu(nombre, tam) {
   let k = normalizar(nombre);
   k = MENU.alias[k] || k;
@@ -636,7 +636,7 @@ function precioMenu(nombre, tam) {
   return oz ? (porTam[oz[1]] ?? null) : null;
 }
 
-/** Busca en la hoja de pan el artículo que más se parece, para proponer su costo. */
+/** Finds the closest item in the pastry sheet, to suggest its cost. */
 function sugerirCosto(nombre) {
   const t = normalizar(nombre).split(' ').filter((p) => p.length > 2 && !PALABRAS_VACIAS.has(p));
   if (!t.length) return null;
@@ -652,7 +652,7 @@ function sugerirCosto(nombre) {
   return mejor && mejor.puntaje >= 0.5 ? mejor : null;
 }
 
-/* ─────────────────────────── Motor de costeo ─────────────────────────── */
+/* ─────────────────────────── Costing engine ─────────────────────────── */
 
 function costear(fila) {
   const [, hora, folio, nombre, tam, modsTxt, menu, cantidad, total] = fila;
@@ -666,7 +666,7 @@ function costear(fila) {
     receta: null, insumos: 0, extras: [], notas: [], estado: 'ok', modsFaltantes: [],
   };
 
-  // ¿Frío o caliente? Lo dicta el modificador; si no viene, manda el menú.
+  // Hot or cold? The modifier decides; without one, the menu does.
   const nm = mods.map((m) => normalizar(m.texto));
   const frio = nm.some((t) => t === 'FRIO') ? true
     : nm.some((t) => t === 'CALIENTE') ? false
@@ -679,7 +679,7 @@ function costear(fila) {
     if (hit) {
       linea.receta = hit.receta.nombre;
       linea.claveCosto = hit.receta.nombre;
-      // Si corregiste el costo a mano, ese manda sobre el del Excel.
+      // A cost corrected by hand wins over the spreadsheet's.
       const propio = estado.costosReceta[hit.receta.nombre];
       linea.insumos = propio ?? hit.receta.insumos;
       if (propio != null) {
@@ -689,14 +689,14 @@ function costear(fila) {
       if (!hit.exacta) linea.notas.push(`No hay receta de ${oz} oz; se usó la de ${hit.receta.oz} oz`);
       if (!hit.mismaTemp) linea.notas.push(`No hay versión ${frio ? 'fría' : 'caliente'}; se usó la ${hit.receta.frio ? 'fría' : 'caliente'}`);
 
-      // La leche no viene en insumos: se suma aparte, la que diga el ticket.
+      // Milk isn't part of the ingredients: it's added separately, per the ticket.
       const r = hit.receta;
       const leches = lechesDe(r);
       if (Object.keys(leches).length) {
         const hallada = LECHES.find(([re]) => nm.some((t) => re.test(t)));
         let tipo = hallada && hallada[1];
 
-        // La de coco solo sirve si ya capturaste su precio por litro.
+        // Coconut only works once its price per liter has been entered.
         if (tipo === 'coco' && leches.coco == null) {
           linea.notas.push('Falta el precio por litro de la leche de coco; se costeó con leche '
             + LECHE_PREDETERMINADA);
@@ -724,7 +724,7 @@ function costear(fila) {
     }
   }
 
-  // Producto sin receta: costo capturado a mano.
+  // Product without a recipe: cost entered by hand.
   if (linea.receta === null) {
     const k = claveManual(nombre, tam);
     const conTam = k in estado.costosManuales;
@@ -739,7 +739,7 @@ function costear(fila) {
     }
   }
 
-  // Modificadores que suman costo (los de leche y temperatura ya se resolvieron).
+  // Modifiers that add cost (milk and temperature were already resolved).
   for (const m of mods) {
     const t = normalizar(m.texto);
     if (SIN_COSTO_PROPIO.test(t) || LECHES.some(([re]) => re.test(t))) continue;
@@ -764,14 +764,14 @@ function costear(fila) {
   if (linea.estado === 'sin-costo') {
     linea.costo = 0; linea.utilidad = 0; linea.margen = null;
   } else {
-    // Igual que tu Excel: la comisión entra al costo bruto y luego todo lleva IVA.
-    // Salvo que hayas marcado que el costo capturado ya los trae adentro.
+    // Same as the spreadsheet: commission joins the gross cost, then VAT on it all.
+    // Unless the entered cost is flagged as already including them.
     const inc = yaIncluyeDe(linea.claveCosto);
     linea.yaIncluye = inc;
 
     const insumosFinal = inc.iva ? linea.insumos : linea.insumos * (1 + IVA);
-    // Si la comisión ya venía en el costo, no se suma otra vez. Si no, se suma
-    // con su propio IVA — ese lo lleva aunque los insumos ya vinieran con él.
+    // If commission was already in the cost, it isn't added again. If not, it is
+    // added with its own VAT, which applies even when the ingredients included VAT.
     const comisionUnitaria = inc.comision ? 0 : precioUnitario * COMISION;
     linea.comision = comisionUnitaria * cantidad;
 
@@ -782,7 +782,7 @@ function costear(fila) {
   return linea;
 }
 
-/* ─────────────────────────── Punto de equilibrio ─────────────────────────── */
+/* ─────────────────────────── Break-even point ─────────────────────────── */
 
 const gastos = () => estado.gastosFijos || { partidas: [], diasAbierto: 25 };
 
@@ -790,11 +790,11 @@ const totalGastosFijos = () =>
   gastos().partidas.reduce((s, p) => s + (Number(p.monto) || 0), 0);
 
 /**
- * Cuánto tienes que vender para cubrir los gastos fijos.
+ * How much has to be sold to cover the fixed costs.
  *
- * Usa tu margen REAL medido, no uno supuesto: si tu margen baja, la meta sube.
- * Ese margen sale de la venta costeada, así que cuando falta costear mucho del
- * día el número es menos confiable — por eso se devuelve la cobertura.
+ * Uses the REAL measured margin, not an assumed one: if it drops, the target rises.
+ * That margin comes from costed sales, so when much of the day is still uncosted
+ * the number is less reliable. That's why coverage is returned too.
  */
 function puntoEquilibrio() {
   const fijos = totalGastosFijos();
@@ -817,7 +817,7 @@ function puntoEquilibrio() {
   };
 }
 
-/* ─────────────────────────── Agregación ─────────────────────────── */
+/* ─────────────────────────── Aggregation ─────────────────────────── */
 
 function analizar(iso) {
   const lineas = (estado.dias[iso] || []).map(costear);
@@ -878,16 +878,16 @@ function analizar(iso) {
   };
 }
 
-/* ─────────────────────────── Señales: alertas y tendencias ─────────────────────────── */
+/* ─────────────────────────── Signals: alerts and trends ─────────────────────────── */
 
-/** Todos los días cargados, del más viejo al más nuevo, ya analizados. */
+/** Every loaded day, oldest to newest, already analyzed. */
 const diasAnalizados = () => Object.keys(estado.dias).sort().map(analizar);
 
 /**
- * Cosas que merecen tu atención, ordenadas por dinero en juego.
+ * Things that deserve attention, sorted by the money at stake.
  *
- * Cada alerta lleva el monto que representa para poder priorizarlas: no es lo
- * mismo un pan al 15% que se vende 1 vez al mes, que $1,350 sin costear.
+ * Each alert carries the amount it represents so they can be prioritized: a
+ * pastry at 15% that sells once a month isn't the same as a day left uncosted.
  */
 function alertas() {
   const dias = diasAnalizados();
@@ -897,7 +897,7 @@ function alertas() {
   const objetivo = estado.margenObjetivo ?? 0.25;
   const pe = puntoEquilibrio();
 
-  // ── Días que no cubrieron los gastos fijos
+  // ── Days that didn't cover the fixed costs
   if (pe.listo) {
     const cortos = dias.filter((d) => d.venta < pe.diario);
     if (cortos.length) {
@@ -915,7 +915,7 @@ function alertas() {
     }
   }
 
-  // ── Venta sin costear: no es que pierdas, es que no sabes
+  // ── Uncosted sales: not a loss, just an unknown
   const sinCostear = dias.reduce((s, d) => s + (d.venta - d.ventaCosteada), 0);
   if (sinCostear > 0) {
     const prods = new Map();
@@ -931,7 +931,7 @@ function alertas() {
     });
   }
 
-  // ── Productos por debajo de tu margen objetivo
+  // ── Products below the target margin
   const porProducto = new Map();
   for (const d of dias) {
     for (const l of d.lineas) {
@@ -957,7 +957,7 @@ function alertas() {
     });
   }
 
-  // ── Cortesías y ventas en cero
+  // ── Giveaways and zero-price sales
   const gratis = [];
   for (const d of dias) for (const l of d.lineas) {
     if (l.venta === 0 && l.cantidad > 0) gratis.push({ ...l, iso: d.iso });
@@ -975,7 +975,7 @@ function alertas() {
     });
   }
 
-  // ── Modificadores sin costo definido
+  // ── Modifiers with no cost defined
   const mods = new Set();
   for (const d of dias) d.modsFaltantes.forEach((m) => mods.add(m));
   if (mods.size) {
@@ -987,13 +987,13 @@ function alertas() {
     });
   }
 
-  // ── Lo cobrado no coincide con el precio de lista
+  // ── Charged price doesn't match the list price
   const desfases = new Map();
   for (const d of dias) {
     for (const l of d.lineas) {
       const lista = precioMenu(l.nombre, l.tam);
       if (lista == null || !l.precioUnitario) continue;
-      // Los modificadores suben el precio legítimamente; solo miramos cobros por DEBAJO.
+      // Modifiers legitimately raise the price, so only charges BELOW it are checked.
       if (l.precioUnitario >= lista - 0.5) continue;
       const k = `${l.nombre}${l.tam ? ` · ${l.tam}` : ''}`;
       const e = desfases.get(k) || { nombre: k, lista, cobrado: l.precioUnitario, veces: 0, perdido: 0 };
@@ -1016,7 +1016,7 @@ function alertas() {
     });
   }
 
-  // ── Productos cuyo margen viene cayendo (necesita al menos 2 días)
+  // ── Products whose margin keeps falling (needs at least 2 days)
   if (dias.length >= 2) {
     const mitad = Math.floor(dias.length / 2);
     const margenEn = (subset) => {
@@ -1055,7 +1055,7 @@ function alertas() {
   return out.sort((a, b) => orden[a.nivel] - orden[b.nivel] || b.monto - a.monto);
 }
 
-/** Comparación entre la primera y la segunda mitad de los días cargados. */
+/** Compares the first half of the loaded days with the second. */
 function tendencias() {
   const dias = diasAnalizados();
   if (dias.length < 2) return { suficiente: false, dias: dias.length };
@@ -1080,7 +1080,7 @@ function tendencias() {
   const antes = bloque(dias.slice(0, mitad));
   const ahora = bloque(dias.slice(mitad));
 
-  // Productos que más se movieron entre las dos mitades
+  // Products that moved the most between the two halves
   const acum = (sub) => {
     const m = new Map();
     for (const d of sub) for (const l of d.lineas) {
@@ -1099,7 +1099,7 @@ function tendencias() {
   }
   movimiento.sort((x, y) => y.cambio - x.cambio);
 
-  // Cómo se comporta cada día de la semana
+  // How each day of the week performs
   const SEM = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
   const semana = new Map();
   for (const d of dias) {
@@ -1118,7 +1118,7 @@ function tendencias() {
   };
 }
 
-/* ─────────────────────────── Render: día ─────────────────────────── */
+/* ─────────────────────────── Render: day ─────────────────────────── */
 
 function animarCifra(el, destino, formato) {
   const inicio = performance.now(), dur = 900;
@@ -1162,7 +1162,7 @@ function pintarDia() {
   animarCifra($('#st-uxt'), a.tickets ? a.utilidad / a.tickets : 0, (v) => pesos(v, 0));
   $('#st-uxt-pie').textContent = 'de lo costeado';
 
-  // Aviso de cobertura
+  // Coverage notice
   const aviso = $('#aviso-cobertura');
   const faltan = a.pendientes.length;
   if (faltan || a.modsFaltantes.length) {
@@ -1173,7 +1173,7 @@ function pintarDia() {
     aviso.hidden = false;
   } else aviso.hidden = true;
 
-  // ¿El día alcanzó para pagar los gastos fijos?
+  // Did the day bring in enough to pay the fixed costs?
   const pe = puntoEquilibrio();
   const bloque = $('#bloque-equilibrio');
   bloque.hidden = !pe.listo;
@@ -1181,7 +1181,7 @@ function pintarDia() {
     const avance = a.venta / pe.diario;
     const falta = pe.diario - a.venta;
     const cubierto = falta <= 0;
-    // Cuánto de los gastos fijos del día pagó lo que vendiste.
+    // How much of the day's fixed costs the sales paid for.
     const fijosDelDia = pe.fijos / pe.dias;
     const aporte = a.venta * pe.margen;
 
@@ -1227,7 +1227,7 @@ function pintarDia() {
       </p>`;
   }
 
-  // Barras por categoría
+  // Bars per category
   const menus = a.porMenu.filter((m) => m.utilidad !== 0 || m.sinCosto).sort((x, y) => y.utilidad - x.utilidad);
   const tope = Math.max(...menus.map((m) => Math.abs(m.utilidad)), 1);
   $('#barras-categoria').innerHTML = menus.map((m, i) => `
@@ -1241,7 +1241,7 @@ function pintarDia() {
       </div>
     </div>`).join('') || '<p class="vacio-bloque">Sin datos</p>';
 
-  // Ranking de productos
+  // Product ranking
   const top = [...a.porProducto].sort((x, y) => y.utilidad - x.utilidad).slice(0, 8);
   $('#ranking-productos').innerHTML = top.map((p) => `
     <li>
@@ -1249,7 +1249,7 @@ function pintarDia() {
       <div class="ranking-valor">${pesos(p.utilidad, 0)}<small>${p.margen == null ? '' : pct(p.margen, 0)}</small></div>
     </li>`).join('') || '<p class="vacio-bloque">Sin datos</p>';
 
-  // Columnas por hora
+  // Columns per hour
   const maxH = Math.max(...a.porHora.map((h) => h.utilidad), 1);
   $('#columnas-hora').innerHTML = a.porHora.map((h, i) => {
     const alto = Math.max(2, (Math.max(0, h.utilidad) / maxH) * 100);
@@ -1262,7 +1262,7 @@ function pintarDia() {
   }).join('') || '<p class="vacio-bloque">Sin datos de hora</p>';
 }
 
-/* ─────────────────────────── Render: productos ─────────────────────────── */
+/* ─────────────────────────── Render: products ─────────────────────────── */
 
 function pintarProductos() {
   const iso = estado.diaActivo;
@@ -1274,7 +1274,7 @@ function pintarProductos() {
   $('#filtros-menu').innerHTML = menus.map((m) =>
     `<button class="filtro${estado.filtroMenu === m ? ' activo' : ''}" data-menu="${esc(m)}">${m === 'todos' ? 'Todo' : esc(m)}</button>`).join('');
 
-  // Reagrupa por producto conservando categoría y estado.
+  // Regroups by product, keeping category and status.
   const m = new Map();
   for (const l of a.lineas) {
     if (estado.filtroMenu !== 'todos' && l.menu !== estado.filtroMenu) continue;
@@ -1317,10 +1317,10 @@ function pintarProductos() {
   });
 }
 
-/* ─────────────────────────── Render: catálogo ─────────────────────────── */
+/* ─────────────────────────── Render: catalog ─────────────────────────── */
 
 function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, origenPrecio, precioLista) {
-  // Si marcaste que el costo ya trae IVA o comisión, no se vuelven a sumar.
+  // Costs flagged as already including VAT or commission don't get them again.
   const inc = yaIncluyeDe(clave);
   const comision = inc.comision ? 0 : (precio || 0) * COMISION;
   const costoTotal = valor == null ? null
@@ -1385,7 +1385,7 @@ function fichaCosto(clave, nombre, meta, valor, precio, pendiente, sugerencia, o
 function pintarCatalogo() {
   const a = estado.diaActivo ? analizar(estado.diaActivo) : null;
 
-  // Pendientes del día activo
+  // Pending items for the active day
   const pend = a ? a.pendientes : [];
   $('#bloque-pendientes').hidden = false;
   $('#lista-pendientes').innerHTML = pend.length
@@ -1403,8 +1403,8 @@ function pintarCatalogo() {
          con un espacio para capturarlo.<br><br>
          <button class="btn btn-solido" data-ir="dia">Carga primero la venta de un día</button></p>`;
 
-  // Costos manuales ya capturados. Si el producto se vendió en el día activo,
-  // le prestamos su precio para poder mostrar comisión y margen.
+  // Manual costs already entered. If the product sold on the active day, its
+  // price is borrowed to show commission and margin.
   const precios = new Map();
   if (a) {
     for (const l of a.lineas) {
@@ -1416,7 +1416,7 @@ function pintarCatalogo() {
     }
   }
   const manuales = Object.entries(estado.costosManuales).sort((x, y) => x[0].localeCompare(y[0], 'es'));
-  // Si no se vendió hoy: primero el menú, y solo si tampoco está ahí, el Excel.
+  // If it didn't sell today: the menu first, then the spreadsheet.
   const preciosExcel = new Map(
     Object.entries(CAT.pan).filter(([, d]) => d.precio).map(([n, d]) => [normalizar(n), d.precio]));
 
@@ -1426,7 +1426,7 @@ function pintarCatalogo() {
       const precioReal = d && d.cantidad ? d.venta / d.cantidad : null;
       const deMenu = precioMenu(k, '');
       const propio = estado.preciosManuales[k];
-      // El de lista es el que se propone; el tuyo, si lo capturaste, manda.
+      // The list price is the suggestion; one entered by hand wins.
       const lista = precioReal ?? deMenu ?? preciosExcel.get(k) ?? null;
       const precio = propio ?? lista;
       const origen = propio != null ? 'que tú pusiste'
@@ -1443,7 +1443,7 @@ function pintarCatalogo() {
     }).join('')}</div>`
     : '<p class="vacio-bloque">Aún no capturas ningún costo a mano.</p>';
 
-  // Lo que borraste del catálogo, por si te arrepientes.
+  // What was removed from the catalog, in case of second thoughts.
   const ocultos = Object.keys(estado.ocultos);
   $('#bloque-ocultos').hidden = !ocultos.length;
   if (ocultos.length) {
@@ -1455,7 +1455,7 @@ function pintarCatalogo() {
       : `${ocultos.length} productos quitados del catálogo`;
   }
 
-  // Precio por litro de cada leche
+  // Price per liter of each milk
   $('#leches-precio').innerHTML = TIPOS_LECHE.map((t) => {
     const propio = (estado.costoLeche || {})[t];
     const excel = PRECIO_LECHE_EXCEL[t];
@@ -1474,7 +1474,7 @@ function pintarCatalogo() {
     </div>`;
   }).join('');
 
-  // Modificadores. Las leches ya no van aquí: se cobran por ml, no como extra fijo.
+  // Modifiers. Milk is no longer here: it's charged per ml, not as a flat extra.
   const vistos = new Set(Object.keys(estado.costosModificadores));
   if (a) a.modsFaltantes.forEach((m) => vistos.add(m));
   for (const k of vistos) {
@@ -1503,7 +1503,7 @@ function pintarCatalogo() {
       </div>`).join('')}
     </div>`;
 
-  // Recetas del Excel
+  // Spreadsheet recipes
   $('#nombre-fuente').textContent = CAT.fuente;
   $('#vigencia-menu').textContent = MENU.vigencia;
   $('#tabla-recetas tbody').innerHTML = CAT.recetas
@@ -1512,14 +1512,14 @@ function pintarCatalogo() {
       const leches = lechesDe(r);
       const conLeche = Object.keys(leches).length > 0;
       let sel = estado.lecheTabla[r.nombre] || LECHE_PREDETERMINADA;
-      // Si eligió coco y todavía no hay precio por litro, se cae a la base.
+      // If coconut is selected but has no price per liter yet, fall back to the base.
       if (conLeche && leches[sel] == null) sel = LECHE_PREDETERMINADA;
       const propio = estado.costosReceta[r.nombre];
       const mlPropio = estado.mlLeche[r.nombre];
       const base = propio ?? r.insumos;
       const insumos = conLeche ? base + leches[sel] : base;
-      // Mismo orden que el Excel: la comisión entra al bruto y luego todo lleva IVA.
-      // Precio: primero el tuyo, luego el del menú, y al último el del Excel.
+      // Same order as the spreadsheet: commission joins the gross, then VAT on it all.
+      // Price: the manual one first, then the menu's, and the spreadsheet's last.
       const deMenu = precioMenu(r.base, r.oz ? `${r.oz}oz` : '');
       const precioPropio = estado.preciosReceta[r.nombre];
       const precioLista = deMenu ?? r.precioExcel;
@@ -1565,7 +1565,7 @@ function pintarCatalogo() {
     }).join('');
 }
 
-/* ─────────────────────────── Render: histórico ─────────────────────────── */
+/* ─────────────────────────── Render: history ─────────────────────────── */
 
 function pintarHistorico() {
   const dias = Object.keys(estado.dias).sort();
@@ -1599,16 +1599,16 @@ function pintarHistorico() {
   </tr>`).join('');
 }
 
-/* ─────────────────────────── Navegación ─────────────────────────── */
+/* ─────────────────────────── Navigation ─────────────────────────── */
 
-/* ─────────────────────────── Render: alertas y tendencias ─────────────────────────── */
+/* ─────────────────────────── Render: alerts and trends ─────────────────────────── */
 
 const ETIQUETA_NIVEL = { alto: 'Atender', medio: 'Revisar', bajo: 'Menor' };
 
 function pintarSenales() {
   const lista = alertas();
 
-  // Punto rojo en la pestaña cuando hay algo grave
+  // Red dot on the tab when something is serious
   const chispa = $('#chispa-alertas');
   const graves = lista.filter((a) => a.nivel === 'alto').length;
   chispa.hidden = !graves;
@@ -1632,7 +1632,7 @@ function pintarSenales() {
       ? 'Nada que revisar. Todo está costeado y dentro de tus márgenes.'
       : 'Carga un día de ventas y aquí te digo qué revisar.'}</p>`;
 
-  // ── Tendencias
+  // ── Trends
   const t = tendencias();
   const sub = $('#sub-tendencias');
   const cuerpo = $('#cuerpo-tendencias');
@@ -1649,7 +1649,7 @@ function pintarSenales() {
   sub.textContent = `${t.dias} días cargados`;
   const dif = t.ahora.ventaDia - t.antes.ventaDia;
   const difMargen = t.ahora.margen - t.antes.margen;
-  // Un cambio mínimo es ruido, no tendencia: se pinta neutro.
+  // A tiny change is noise, not a trend: it's painted neutral.
   const flecha = (n, umbral) => (n > umbral ? '↑' : n < -umbral ? '↓' : '·');
   const signo = (n, umbral) => (n > umbral ? 'sube' : n < -umbral ? 'baja' : '');
 
@@ -1707,7 +1707,7 @@ function pintarSenales() {
     </section>` : ''}`;
 }
 
-/* ─────────────────────────── Render: gastos fijos ─────────────────────────── */
+/* ─────────────────────────── Render: fixed costs ─────────────────────────── */
 
 function pintarGastos() {
   const g = gastos();
@@ -1772,12 +1772,12 @@ function irA(vista) {
   $$('.vista').forEach((v) => v.classList.toggle('activa', v.id === `vista-${vista}`));
   window.scrollTo({ top: 0, behavior: 'smooth' });
 
-  // En celular la barra de pestañas no cabe entera: trae la activa a la vista.
+  // On phones the tab bar doesn't fit: scroll the active one into view.
   const activa = $(`.pestana[data-vista="${vista}"]`);
   if (activa) activa.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
 }
 
-/* ─────────────────────────── Carga de archivos ─────────────────────────── */
+/* ─────────────────────────── File loading ─────────────────────────── */
 
 function recibirCSV(archivo) {
   const lector = new FileReader();
@@ -1816,7 +1816,7 @@ function exportarRespaldo() {
   brindis('Respaldo descargado');
 }
 
-/* ─────────────────────────── Eventos ─────────────────────────── */
+/* ─────────────────────────── Events ─────────────────────────── */
 
 $('#pestanas').addEventListener('click', (e) => {
   const b = e.target.closest('.pestana');
@@ -1843,7 +1843,7 @@ document.addEventListener('drop', (e) => {
   if (f) recibirCSV(f);
 });
 
-// Menú ···
+// ··· menu
 $('#btn-mas').addEventListener('click', (e) => {
   e.stopPropagation();
   $('#desplegable').hidden = !$('#desplegable').hidden;
@@ -1876,7 +1876,7 @@ $('#archivo-respaldo').addEventListener('change', (e) => {
       const g = JSON.parse(String(lector.result));
       if (!esObjeto(g) || !esObjeto(g.dias)) throw new Error('sin días');
       estado.dias = limpiarDias(g.dias);
-      // Los respaldos viejos no traen todos los ajustes: lo que falte se queda como está.
+      // Older backups don't carry every setting: whatever is missing stays as is.
       Object.assign(estado, limpiarAjustes(g));
       const d = Object.keys(estado.dias).sort();
       estado.diaActivo = d[d.length - 1] || null;
@@ -1890,7 +1890,7 @@ $('#archivo-respaldo').addEventListener('change', (e) => {
   e.target.value = '';
 });
 
-// Ordenar tabla de productos
+// Sort the product table
 $('#tabla-productos thead').addEventListener('click', (e) => {
   const th = e.target.closest('th.orden');
   if (!th) return;
@@ -1899,7 +1899,7 @@ $('#tabla-productos thead').addEventListener('click', (e) => {
   pintarProductos();
 });
 
-// Filtros de categoría
+// Category filters
 $('#filtros-menu').addEventListener('click', (e) => {
   const b = e.target.closest('.filtro');
   if (!b) return;
@@ -1907,11 +1907,11 @@ $('#filtros-menu').addEventListener('click', (e) => {
   pintarProductos();
 });
 
-// Captura de costos
+// Cost entry
 document.addEventListener('change', (e) => {
   const t = e.target;
 
-  // Gastos fijos
+  // Fixed costs
   if (t.dataset.partidaNombre !== undefined) {
     gastos().partidas[t.dataset.partidaNombre].nombre = t.value;
     guardar(); pintarGastos(); return;
@@ -1921,8 +1921,8 @@ document.addEventListener('change', (e) => {
     guardar(); pintar(); brindis('Gastos actualizados'); return;
   }
   if (t.dataset.diasAbierto !== undefined) {
-    // Vaciar el campo NO debe volverlo 1: eso haría que los gastos del mes
-    // entero se presenten como si fueran de un solo día.
+    // Clearing the field must NOT turn it into 1: a whole month of expenses
+    // would then be shown as if it belonged to a single day.
     const n = Number(t.value);
     if (!t.value.trim() || !Number.isFinite(n) || n < 1) { pintarGastos(); return; }
     gastos().diasAbierto = Math.min(31, Math.round(n));
@@ -1938,13 +1938,13 @@ document.addEventListener('change', (e) => {
     const tipo = t.dataset.costoLeche;
     const v2 = Math.max(0, Number(t.value) || 0);
     estado.costoLeche = { ...estado.costoLeche };
-    // Vaciar el campo devuelve al precio del Excel.
+    // Clearing the field goes back to the spreadsheet price.
     if (v2 > 0) estado.costoLeche[tipo] = v2;
     else delete estado.costoLeche[tipo];
     guardar(); pintar(); brindis(`Leche ${ETIQUETA_LECHE[tipo].toLowerCase()} actualizada`); return;
   }
 
-  // La leche de la tabla de recetas es solo para consultar: no toca el margen del día.
+  // The milk in the recipe table is for reference only: it doesn't affect the day.
   if (t.dataset.lecheReceta !== undefined) {
     estado.lecheTabla[t.dataset.lecheReceta] = t.value;
     guardar(); pintarCatalogo();
@@ -1954,7 +1954,7 @@ document.addEventListener('change', (e) => {
   const v = t.value === '' ? null : Number(t.value);
 
   if (t.dataset.costoManual !== undefined) {
-    // Capturarle costo a algo que habías borrado lo trae de vuelta.
+    // Entering a cost for something that was removed brings it back.
     delete estado.ocultos[t.dataset.costoManual];
     if (v == null) delete estado.costosManuales[t.dataset.costoManual];
     else estado.costosManuales[t.dataset.costoManual] = v;
@@ -1965,17 +1965,17 @@ document.addEventListener('change', (e) => {
   } else if (t.dataset.jarabe !== undefined) {
     estado.jarabe[t.dataset.jarabe] = v ?? 0;
   } else if (t.dataset.costoReceta !== undefined) {
-    // Vaciar el campo devuelve la receta al costo del Excel.
+    // Clearing the field returns the recipe to the spreadsheet cost.
     if (v == null) delete estado.costosReceta[t.dataset.costoReceta];
     else estado.costosReceta[t.dataset.costoReceta] = v;
   } else if (t.dataset.mlReceta !== undefined) {
-    // Vaciar el campo devuelve a los ml del Excel.
+    // Clearing the field goes back to the spreadsheet's ml.
     if (v == null) delete estado.mlLeche[t.dataset.mlReceta];
     else estado.mlLeche[t.dataset.mlReceta] = Math.max(0, v);
     guardar(); pintar(); brindis('Mililitros actualizados');
     return;
   } else if (t.dataset.precioReceta !== undefined) {
-    // Vaciar devuelve al precio del menú.
+    // Clearing goes back to the menu price.
     if (v == null) delete estado.preciosReceta[t.dataset.precioReceta];
     else estado.preciosReceta[t.dataset.precioReceta] = v;
     guardar(); pintar(); brindis('Precio actualizado');
@@ -1990,7 +1990,7 @@ document.addEventListener('change', (e) => {
   guardar(); pintar(); brindis('Costo actualizado');
 });
 
-// Enlaces internos
+// Internal links
 document.addEventListener('click', (e) => {
   const sug = e.target.closest('[data-sugerir]');
   if (sug) {
@@ -2087,9 +2087,9 @@ document.addEventListener('click', (e) => {
   if (irDia) { estado.diaActivo = irDia.dataset.irDia; pintar(); irA('dia'); }
 });
 
-/* ─────────────────────────── Sesión ─────────────────────────── */
+/* ─────────────────────────── Session ─────────────────────────── */
 
-/** Muestra la pantalla de acceso y se resuelve cuando entras. */
+/** Shows the login screen and resolves once signed in. */
 function pedirSesion() {
   return new Promise((listo) => {
     const velo = $('#cargando');
@@ -2151,7 +2151,7 @@ async function cerrarSesion() {
   location.reload();
 }
 
-/* ─────────────────────────── Arranque ─────────────────────────── */
+/* ─────────────────────────── Startup ─────────────────────────── */
 
 (async () => {
   const velo = $('#cargando');
@@ -2161,7 +2161,7 @@ async function cerrarSesion() {
     : DB.demo ? 'En la demo nada se guarda: al recargar vuelve a empezar.'
       : 'Todo se queda en este navegador. Nada se sube a internet.';
   try {
-    // Con base en la nube hay que tener sesión antes de pedir nada.
+    // With a cloud database, a session is needed before requesting anything.
     if (DB.nube) {
       const { data } = await SB.auth.getSession();
       if (!data.session) await pedirSesion();
@@ -2170,7 +2170,7 @@ async function cerrarSesion() {
 
     const leido = await cargar();
 
-    // La primera vez con base en la nube, sube lo que ya estaba en este navegador.
+    // First time with a cloud database: upload what this browser already had.
     if (DB.nube && leido.vacia) {
       const migro = await migrarDesdeNavegador();
       if (migro) {

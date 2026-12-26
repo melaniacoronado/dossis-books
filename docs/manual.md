@@ -1,168 +1,114 @@
-# Dossis Books
+# Dossis Books user manual
 
-App para saber cuánto ganaste cada día. Cruza el reporte de ventas de Polotab
-contra tu hoja de costeo y el menú vigente.
+An app that shows how much the shop earned each day. It matches the Polotab sales report against the cost spreadsheet and the current menu. The interface is in Spanish, so button and screen names appear here as they do on screen.
 
-## Cómo usarla
+## How to use it
 
-1. Abre la app.
-2. Arrastra el `items_sales.csv` que baja Polotab, o usa **Cargar venta del día**.
-3. Listo.
+1. Open the app.
+2. Drag in the `items_sales.csv` file from Polotab, or use **Cargar venta del día** (load the day's sales).
+3. Done.
 
-**Respalda de vez en cuando** desde el menú `···` → *Exportar respaldo*. Eso baja un
-archivo `.json` con todos tus días y costos capturados, que puedes volver a cargar
-con *Importar respaldo*.
+**Back up from time to time** from the `···` menu → *Exportar respaldo*. It downloads a `.json` file with every day and setting, which can be loaded again with *Importar respaldo*.
 
-## Dónde se guardan los datos
+## Where the data lives
 
-Si `data/config.js` tiene las credenciales de Supabase, todo vive en la nube y
-puedes entrar desde cualquier aparato. Si no las tiene, la app funciona igual pero
-guarda solo en ese navegador.
+With Supabase credentials in `data/config.js`, everything is stored in the cloud and available from any device. Without them the app works the same, but only saves in that browser.
 
-### Publicar la app
+### Publishing the app
 
-Ver [`supabase/esquema.sql`](../supabase/esquema.sql) para las tablas.
-
-1. **Supabase** → crea un proyecto → SQL Editor → pega y corre `supabase/esquema.sql`
-2. Authentication → Users → **Add user**, para crear tu cuenta
-3. Authentication → apaga los registros públicos. Importa: las políticas dejan pasar
-   a cualquiera que tenga cuenta
-4. Settings → API → copia **Project URL** y **anon public** a `data/config.js`
-   *(la `service_role key` nunca va aquí)*
+1. **Supabase** → create a project → SQL Editor → paste and run [`supabase/esquema.sql`](../supabase/esquema.sql)
+2. Authentication → Users → **Add user**, to create your account
+3. Authentication → turn off public sign-ups. This matters: the policies let in anyone who has an account
+4. Settings → API → copy **Project URL** and **anon public** into `data/config.js` *(the `service_role` key never goes there)*
 5. **Vercel** → Import Git Repository → framework **Other** → Deploy
 
-La página y `data/catalogo.js` (con los costos por receta) son públicos. Las ventas y
-los gastos no: esos viven en Supabase y piden iniciar sesión.
+The page and `data/catalogo.js` (with the cost per recipe) are public. Sales and expenses are not: they live in Supabase and require signing in.
 
-La primera vez que abras la app ya conectada, sube sola a la nube lo que tenías
-guardado en el navegador.
+The first time the connected app is opened, it uploads whatever was saved in the browser.
 
-## Las seis pantallas
+## The six screens
 
-| Pantalla | Para qué |
+| Screen | Purpose |
 |---|---|
-| **Hoy** | Utilidad del día, dónde se gana, y a qué hora |
-| **Productos** | Detalle producto por producto, ordenable y filtrable |
-| **Catálogo** | Lo que falta costear y los costos que capturas a mano |
-| **Histórico** | Todos los días cargados, para comparar |
-| **Alertas** | Qué revisar, ordenado por dinero en juego, y tendencias |
-| **Gastos** | Gastos fijos del mes y cuánto hay que vender al día |
+| **Hoy** (Today) | The day's profit, where it came from, and at what time |
+| **Productos** (Products) | Item by item, sortable and filterable |
+| **Catálogo** (Catalog) | What still needs a cost, and the costs entered by hand |
+| **Histórico** (History) | Every loaded day, to compare |
+| **Alertas** (Alerts) | What to check, sorted by money at stake, plus trends |
+| **Gastos** (Expenses) | Monthly fixed costs and how much has to be sold per day |
 
-## Cómo se calcula el costo
+## How cost is calculated
 
-Igual que tu Excel:
+Same as the spreadsheet:
 
 ```
-costo = (insumos + precio de venta × 2.5% de comisión) × 1.16 de IVA
-utilidad = precio de venta − costo
+cost   = (ingredients + sale price × 2.5% commission) × 1.16 VAT
+profit = sale price − cost
 ```
 
-### Si el costo que capturaste ya trae IVA o comisión
+### When the entered cost already includes VAT or commission
 
-La fórmula de arriba asume que **insumos va en neto**. Cuando el número que
-capturas ya los trae adentro —por ejemplo la factura de un proveedor, que llega
-con IVA— la app se los sumaría otra vez.
+The formula assumes ingredients are **net**. If the number already includes them, as with a supplier invoice that comes with VAT, the app would add them again.
 
-Para eso está **El costo ya trae · IVA · comisión**, en cada ficha de Catálogo y
-en la tabla de recetas. Prendes lo que corresponda y deja de sumarse:
+That's what **El costo ya trae · IVA · comisión** is for, on every Catálogo card and in the recipe table. Turn on whichever applies and it stops being added:
 
-| Marcas | Brownie de $17, se vende a $39 |
+| Flags | $17 brownie sold at $39 |
 |---|---:|
-| ninguna | $20.85 |
-| IVA | $18.13 |
-| IVA y comisión | $17.00 |
+| none | $20.85 |
+| VAT | $18.13 |
+| VAT and commission | $17.00 |
 
-Con IVA prendido, la comisión **sí** sigue llevando el suyo — es un cargo aparte
-que el banco te cobra con impuesto.
+With VAT on, the commission **still** carries its own: it's a separate bank charge, billed with tax.
 
-La venta siempre sale del `Total` de Polotab, que ya trae los cargos de los
-modificadores. El costo lo arma la app.
+Revenue always comes from Polotab's `Total`, which already includes modifier charges. The app builds the cost.
 
-### La leche
+### Milk
 
-Tu hoja de costeo calcula el `COSTO BRUTO` de casi toda bebida **asumiendo leche de
-avena**, la más cara. La app corrige eso: toma la leche que realmente pidió el
-cliente y sustituye el costo. Por eso los márgenes aquí salen más altos que en el
-Excel — y son los reales.
+The spreadsheet's `COSTO BRUTO` for nearly every drink **assumes oat milk**, the most expensive one. The app takes the milk the customer actually ordered and swaps the cost. That's why margins here are higher than in the spreadsheet, and they are the real ones.
 
-El 31 de julio esa corrección valía **$110** de utilidad en un solo día.
+It knows five milks: whole, lactose-free (light), almond, oat and coconut. They all work the same way: enter the price per liter in **Catálogo → Precio de las leches**, and the app prorates it per milliliter by drink size. Changing one price updates every recipe.
 
-La app reconoce cinco leches: entera, deslactosada (light), almendras, avena y coco.
+**The milliliters come from the spreadsheet**, from the `LECHE` column of `Costeo de Bebidas`. They can be corrected one by one in the *Leche ml* column of the recipe table. Giving ml to a drink that has no milk adds milk to it.
 
-Todas se manejan igual: en **Catálogo → Precio de las leches** capturas lo que te
-cuesta el litro, y la app lo reparte por mililitro según el tamaño de cada bebida.
-Cambiar un precio ahí actualiza las 107 recetas de golpe.
+The first four milks start with the spreadsheet price, shown in gray. Type over it to use another, and clear the field to go back. **Coconut isn't in the spreadsheet**, so until its price is entered it isn't offered as an option, and drinks that ask for it are costed with the base milk and marked as approximate.
 
-**Los mililitros salen de tu Excel** — la columna `LECHE` de `Costeo de Bebidas`, que
-está justo a la izquierda de los cuatro costos. Los puedes corregir uno por uno en la
-columna *Leche ml* de la tabla de recetas; si le pones ml a una bebida que hoy no
-lleva leche, empieza a llevarla.
+### Flavored lattes
 
-Las primeras cuatro traen de fábrica el precio de tu Excel (aparece en gris);
-escribe encima para usar el tuyo, y vacía el campo para volver al original.
-**La de coco no viene en el Excel**, así que mientras no la captures no aparece como
-opción y las bebidas que la pidan se costean con la leche base, marcadas como
-aproximadas.
+Vanilla, Caramel, Salted Caramel, Honey, Salted Honey and Cinnamon Latte have no row of their own in the spreadsheet. The app builds them as **base latte + one syrup shot**, using the syrup cost from the `ICED LATTE CON JARABE` row:
 
-### Los lattes de sabor
-
-Vanilla, Caramel, Salted Caramel, Honey, Salted Honey y Cinnamon Latte no tienen fila
-propia en el Excel. La app los arma como **latte base + un shot de jarabe**, con el
-costo de jarabe que sale de tu fila `ICED LATTE CON JARABE`:
-
-| Tamaño | Costo del jarabe |
+| Size | Syrup cost |
 |---|---|
 | 12 oz | $8.80 |
 | 16 oz | $12.61 |
 | 20 oz | $16.13 |
 
-Los puedes cambiar en **Catálogo → Modificadores**.
+These can be changed in **Catálogo → Modificadores**.
 
-### Lo que falta costear
+### Items without a cost
 
-Los productos sin costo (alimentos salados, reventa, algunos panes) **quedan fuera
-del margen** en vez de contarse como ganancia pura. Por eso la app te dice siempre
-qué porcentaje del día está costeado.
+Products with no cost (savory food, resale items, some pastries) are **left out of the margin** instead of counting as pure profit. The app always shows what percentage of the day is costed.
 
-Ve a **Catálogo**, captura el costo de insumos de cada uno, y el número se recalcula
-solo — también en los días que ya cargaste.
+Enter the ingredient cost of each one in **Catálogo** and the number updates by itself, including on days already loaded. When a name resembles something in the pastry sheet, the app suggests its cost and applies it with one click.
 
-Cuando el nombre se parece a algo de tu hoja de pan dulce, la app te lo propone y lo
-aplicas con un clic.
+## When costs change
 
-## Cuando cambien tus costos
-
-Cuando actualices el Excel de costeo:
-
-1. Deja el archivo nuevo en la carpeta `costos/` (no se sube a GitHub).
-2. Corre:
-
-```bash
-python3 tools/generar_catalogo.py
-```
-
-Eso regenera `data/catalogo.js` con las recetas nuevas. Tus días cargados y los
-costos que capturaste a mano no se tocan.
-
-Necesitas `pandas` y `openpyxl`:
+1. Put the new spreadsheet in the `costos/` folder (it is not uploaded to GitHub).
+2. Install the dependencies once, then run the generator:
 
 ```bash
 pip3 install pandas openpyxl
+python3 tools/generar_catalogo.py
 ```
 
-## Si sale un producto nuevo en Polotab
+This rebuilds `data/catalogo.js`. Loaded days and costs entered by hand are not touched.
 
-Si es una bebida que sí está en tu Excel pero con otro nombre, hay que agregarla al
-mapeo en `app.js` (busca `const MAPEO`). Si es un producto nuevo sin receta,
-simplemente captúralo en **Catálogo** y ya.
+## When a new product appears in Polotab
 
-## Lo que esta app todavía no hace
+If it's a drink that exists in the spreadsheet under another name, add it to the mapping in `app.js` (look for `const MAPEO`). If it's a new product without a recipe, just enter its cost in **Catálogo**.
 
-- **No resta los gastos fijos de la utilidad.** La cifra del día es utilidad bruta:
-  venta menos insumos. Los gastos fijos solo se usan para el punto de equilibrio.
-- **No distingue efectivo de tarjeta.** Cobra 2.5% de comisión a todo, igual que tu
-  Excel, porque el reporte de Polotab no trae la forma de pago.
-- **No maneja merma ni desperdicio.**
-- **Las bebidas de temporada** (Toffee Latte, Cinnamon Roll Latte, Toasted
-  Marshmallow, Chocolate) están costeadas en la hoja `bebidas temporada` pero
-  todavía no se leen. Si las vuelves a vender, avísame.
+## What the app doesn't do yet
+
+- **It doesn't subtract fixed costs from profit.** The daily figure is gross profit: sales minus ingredients. Fixed costs are only used for the break-even point.
+- **It doesn't tell cash from card.** It applies the 2.5% commission to everything, like the spreadsheet, because the Polotab report doesn't include the payment method.
+- **It doesn't handle waste or spoilage.**
+- **Seasonal drinks** (Toffee Latte, Cinnamon Roll Latte, Toasted Marshmallow, Chocolate) are costed in the `bebidas temporada` sheet but aren't read yet.

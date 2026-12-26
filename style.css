@@ -1,9 +1,9 @@
 /* ═══════════════════════════════════════════════════════════
-   Dossis Books · margen diario
+   Dossis Books · daily margin
 
-   Libro mayor brutalista: papel cálido, tinta casi negra, un
-   solo naranja que quema. Reglas gruesas, esquinas rectas y
-   las cifras tratadas como titulares de portada.
+   Brutalist ledger: warm paper, near-black ink, a single
+   burning orange. Thick rules, square corners, and figures
+   treated like front-page headlines.
    ═══════════════════════════════════════════════════════════ */
 
 :root {
@@ -50,7 +50,7 @@ body {
   background-attachment: fixed;
 }
 
-/* Grano de papel, más discreto que antes para que se vea limpio */
+/* Paper grain, subtler than before so it reads clean */
 .grano {
   position: fixed; inset: 0; z-index: 9999; pointer-events: none;
   opacity: .22; mix-blend-mode: multiply;
@@ -59,7 +59,7 @@ body {
 
 .num, .tabla .num, .cifra-grande { font-variant-numeric: tabular-nums; }
 
-/* ─────────────────────────── Cabecera ─────────────────────────── */
+/* ─────────────────────────── Header ─────────────────────────── */
 
 .cabecera {
   display: flex; align-items: flex-end; gap: 2rem; flex-wrap: wrap;
@@ -120,7 +120,7 @@ body {
 .desplegable .peligro { color: var(--ladrillo); border-top: 1px solid var(--linea); }
 .desplegable .peligro:hover { background: var(--ladrillo); color: var(--papel); }
 
-/* ─────────────────────────── Vistas ─────────────────────────── */
+/* ─────────────────────────── Views ─────────────────────────── */
 
 .vista { display: none; padding: 0 var(--marco) 5rem; max-width: 1240px; margin: 0 auto; }
 .vista.activa { display: block; animation: entrar .4s cubic-bezier(.2,.7,.3,1); }
@@ -132,7 +132,7 @@ body {
   color: var(--tinta-suave); font-weight: 700; display: block;
 }
 
-/* ─────────────────────────── Vacío ─────────────────────────── */
+/* ─────────────────────────── Empty state ─────────────────────────── */
 
 .vacio { padding: clamp(2rem, 8vh, 6rem) 0; }
 .vacio-caja {
@@ -155,7 +155,7 @@ code {
   background: var(--papel-hondo); padding: .12em .4em; border-radius: 2px;
 }
 
-/* ─────────────────────────── Portada del día ─────────────────────────── */
+/* ─────────────────────────── Day headline ─────────────────────────── */
 
 .portada { padding: clamp(2.2rem, 6vw, 4rem) 0 2.2rem; border-bottom: 2px solid var(--tinta); }
 
@@ -187,7 +187,7 @@ code {
 .portada-pie { margin-top: 1.6rem; font-size: .84rem; color: var(--tinta-media); }
 .portada-pie strong { font-family: var(--mono); font-weight: 700; color: var(--tinta); }
 
-/* ─────────────────────────── Tira de indicadores ─────────────────────────── */
+/* ─────────────────────────── Indicator strip ─────────────────────────── */
 
 .tira {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
@@ -202,7 +202,7 @@ code {
 }
 .tira-celda small { font-size: .72rem; color: var(--tinta-suave); font-weight: 500; }
 
-/* ─────────────────────────── Aviso ─────────────────────────── */
+/* ─────────────────────────── Notice ─────────────────────────── */
 
 .aviso {
   margin: 1.7rem 0 0; padding: 1rem 1.2rem;
@@ -215,7 +215,7 @@ code {
   text-decoration: underline; text-underline-offset: 2px;
 }
 
-/* ─────────────────────────── Alertas ─────────────────────────── */
+/* ─────────────────────────── Alerts ─────────────────────────── */
 
 .chispa {
   display: inline-grid; place-items: center; min-width: 1.15rem; height: 1.15rem;
@@ -257,7 +257,7 @@ code {
   .alerta-lado { align-self: end; }
 }
 
-/* Comparativa de tendencias */
+/* Trend comparison */
 .comparativa {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   border-block: 2px solid var(--tinta); margin-bottom: 1.5rem;
@@ -280,7 +280,7 @@ code {
 
 .campo-sufijo { font-family: var(--mono); font-size: .85rem; color: var(--tinta-suave); font-weight: 600; }
 
-/* Precio por litro de cada leche */
+/* Price per liter of each milk */
 .leches-precio { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: .6rem; }
 .leche-precio {
   border: 1.5px solid var(--linea); background: var(--papel-alto);
@@ -306,7 +306,7 @@ code {
 .leche-precio.propia .leche-precio-campo input { color: var(--ocre); border-color: rgba(216,80,30,.4); }
 .leche-precio-pie { font-size: .68rem; color: var(--tinta-suave); font-family: var(--mono); font-weight: 500; }
 
-/* ─────────────────────────── Punto de equilibrio ─────────────────────────── */
+/* ─────────────────────────── Break-even point ─────────────────────────── */
 
 .equilibrio {
   margin-top: 1.7rem; padding: 1.2rem 1.4rem;
@@ -328,7 +328,7 @@ code {
 }
 .equilibrio-pct.corto { color: var(--ocre); }
 
-/* La cuenta, renglón por renglón */
+/* The breakdown, line by line */
 .equilibrio-cuenta {
   margin-top: 1.2rem; max-width: 30rem;
   display: flex; flex-direction: column; gap: .3rem;
@@ -360,7 +360,7 @@ code {
 }
 .equilibrio.logrado .equilibrio-relleno { background: var(--verde); }
 
-/* Vista de gastos */
+/* Expenses view */
 .rejilla-gastos { display: grid; grid-template-columns: 1fr minmax(17rem, 21rem); gap: 2.5rem; align-items: start; }
 @media (max-width: 860px) { .rejilla-gastos { grid-template-columns: 1fr; gap: 1.8rem; } }
 
@@ -421,7 +421,7 @@ code {
 .equilibrio-nota { font-size: .76rem; color: var(--tinta-media); margin-top: 1rem; line-height: 1.5; }
 .equilibrio-vacio { font-size: .85rem; color: var(--tinta-suave); margin-top: .6rem; }
 
-/* ─────────────────────────── Bloques ─────────────────────────── */
+/* ─────────────────────────── Blocks ─────────────────────────── */
 
 .rejilla-dos { display: grid; grid-template-columns: 1.15fr 1fr; gap: 0; }
 .rejilla-dos .bloque:first-child { border-right: 1px solid var(--linea); padding-right: 2.2rem; }
@@ -450,7 +450,7 @@ code {
 
 .nota { font-size: .81rem; color: var(--tinta-media); max-width: 46rem; margin: -.6rem 0 1.3rem; }
 
-/* ─────────────────────────── Barras horizontales ─────────────────────────── */
+/* ─────────────────────────── Horizontal bars ─────────────────────────── */
 
 .barras { display: flex; flex-direction: column; gap: .1rem; }
 .barra-fila {
@@ -486,7 +486,7 @@ code {
 .ranking-valor { font-family: var(--mono); font-size: .9rem; font-weight: 700; text-align: right; letter-spacing: -.03em; }
 .ranking-valor small { display: block; font-size: .7rem; color: var(--verde); font-weight: 600; }
 
-/* ─────────────────────────── Columnas (barras verticales) ─────────────────────────── */
+/* ─────────────────────────── Columns (vertical bars) ─────────────────────────── */
 
 .columnas {
   display: flex; align-items: flex-end; gap: .4rem; height: 150px;
@@ -513,14 +513,14 @@ code {
   padding: .3rem .55rem; border-radius: 0; white-space: nowrap;
   opacity: 0; pointer-events: none; transition: opacity .14s;
 }
-/* Cerca de las orillas el globo se ancla a su columna para no salirse de la página */
+/* Near the edges the tooltip anchors to its column so it stays on the page */
 .columna:nth-child(-n+4) .columna-globo { left: 0; transform: none; }
 .columna:nth-last-child(-n+4) .columna-globo { left: auto; right: 0; transform: none; }
 .columna:hover .columna-globo { opacity: 1; }
 @media (max-width: 640px) {
-  /* No cabe en pantalla; la tabla de abajo trae los mismos datos */
+  /* Doesn't fit on screen; the table below has the same data */
   .columnas.alto .columna-globo { display: none; }
-  /* Con muchos días las fechas se enciman: se deja una de cada cuatro */
+  /* With many days the dates overlap: keep one in four */
   .columnas.alto:has(.columna:nth-child(9)) .columna:not(:nth-last-child(4n+1)) .columna-etiqueta { visibility: hidden; }
   .columnas.alto .columna:last-child .columna-etiqueta { left: auto; right: 0; transform: none; }
 }
@@ -528,7 +528,7 @@ code {
 @keyframes subir { from { transform: scaleY(0); } }
 #bloque-hora { padding-bottom: 3.4rem; }
 
-/* ─────────────────────────── Tablas ─────────────────────────── */
+/* ─────────────────────────── Tables ─────────────────────────── */
 
 .tabla-envoltura { overflow-x: auto; }
 .tabla-corta { max-height: 460px; overflow-y: auto; }
@@ -557,7 +557,7 @@ code {
 .tabla td.malo { color: var(--ladrillo); }
 .tabla td.tenue, .tabla .tenue { color: var(--tinta-suave); }
 
-/* Leche elegida en la tabla de recetas */
+/* Selected milk in the recipe table */
 .tabla td.leche-elegida {
   background: rgba(216,80,30,.14); color: var(--ocre); font-weight: 700;
   box-shadow: inset 2px 0 0 var(--ocre), inset -2px 0 0 var(--ocre);
@@ -575,7 +575,7 @@ code {
 .sel-leche:hover { border-color: var(--ocre); }
 .sel-leche:focus-visible { outline: 2px solid var(--ocre); outline-offset: 1px; }
 
-/* Costo y precio editables dentro de la tabla */
+/* Editable cost and price inside the table */
 .celda-num {
   width: 5.4rem; font: inherit; font-family: var(--mono); font-size: .82rem; font-weight: 600;
   text-align: right; color: var(--tinta); background: transparent;
@@ -608,7 +608,7 @@ code {
 .pastilla-ok { background: var(--verde); color: var(--papel); }
 
 .medidor { display: inline-flex; align-items: center; gap: .5rem; justify-content: flex-end; }
-/* Los dos van en 'block': son <span>, y en línea el navegador ignora el ancho. */
+/* Both are 'block': they are <span>, and the browser ignores width on inline ones. */
 .medidor-pista {
   display: block; flex: none; width: 46px; height: 5px;
   background: var(--papel-hondo); border-radius: 0; overflow: hidden;
@@ -626,7 +626,7 @@ code {
 .filtro:hover { border-color: var(--tinta); color: var(--tinta); }
 .filtro.activo { background: var(--tinta); border-color: var(--tinta); color: var(--papel); }
 
-/* ─────────────────────────── Fichas editables ─────────────────────────── */
+/* ─────────────────────────── Editable cards ─────────────────────────── */
 
 .fichas { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: .7rem; }
 .ficha {
@@ -639,7 +639,7 @@ code {
 .ficha.pendiente { border-color: var(--ladrillo); background: rgba(184,48,28,.06); }
 .ficha-meta { font-size: .68rem; color: var(--tinta-suave); font-family: var(--mono); font-weight: 500; }
 
-/* Quitar del catálogo */
+/* Remove from the catalog */
 .ficha-nombre {
   font-size: .87rem; font-weight: 700; line-height: 1.28; letter-spacing: -.015em;
   display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem;
@@ -648,14 +648,14 @@ code {
   flex: none; background: none; border: none; cursor: pointer; line-height: 1;
   font-family: var(--sans); font-size: 1.05rem; font-weight: 600; color: var(--tinta-suave);
   border-radius: 0; opacity: 0; transition: opacity .14s, color .14s, background .14s;
-  /* Chico a la vista, pero con área suficiente para el dedo. */
+  /* Small to the eye, but with enough area for a finger. */
   min-width: 2.4rem; min-height: 2.4rem; margin: -.7rem -.6rem -.7rem 0;
   display: grid; place-items: center;
 }
 .ficha:hover .borrar-ficha, .borrar-ficha:focus-visible { opacity: 1; }
 .borrar-ficha:hover { color: var(--papel); background: var(--ladrillo); }
 .borrar-ficha:focus-visible { outline: 2px solid var(--ocre); outline-offset: -2px; }
-/* En pantallas táctiles no hay hover, así que siempre se ve. */
+/* Touch screens have no hover, so it's always visible. */
 @media (hover: none) { .borrar-ficha { opacity: .55; } }
 
 .ocultos { display: flex; flex-wrap: wrap; gap: .35rem; }
@@ -665,7 +665,7 @@ code {
   border-radius: 0; padding: .2rem .5rem;
 }
 
-/* "El costo ya trae IVA / comisión" */
+/* "The cost already includes VAT / commission" */
 .incluye { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
 .incluye-titulo {
   font-size: .6rem; letter-spacing: .13em; text-transform: uppercase;
@@ -682,7 +682,7 @@ code {
   background: var(--ocre); border-color: var(--ocre); color: var(--papel);
 }
 .pastilla-switch:focus-visible { outline: 2px solid var(--ocre); outline-offset: 1px; }
-/* En pantallas táctiles el botón crece sin cambiar de aspecto */
+/* On touch screens the button grows without changing its look */
 @media (hover: none) {
   .pastilla-switch { padding-block: .5rem; }
   .celda-incluye .pastilla-switch { padding-block: .45rem; }
@@ -720,7 +720,7 @@ input[type="number"]:focus, input[type="text"]:focus {
 .ficha-resultado b { color: var(--verde); font-weight: 700; }
 .ficha-resultado b.malo { color: var(--ladrillo); }
 
-/* Desglose de costo dentro de la ficha */
+/* Cost breakdown inside the card */
 .desglose { display: flex; flex-direction: column; gap: .18rem; }
 .desglose-fila { display: flex; justify-content: space-between; gap: .6rem; align-items: baseline; }
 .desglose-fila > span:first-child { color: var(--tinta-suave); }
@@ -739,7 +739,7 @@ input[type="number"]:focus, input[type="text"]:focus {
   font-size: .85rem; border: 2px dashed var(--linea); border-radius: var(--r);
 }
 
-/* ─────────────────────────── Brindis (toast) ─────────────────────────── */
+/* ─────────────────────────── Toast ─────────────────────────── */
 
 .brindis {
   position: fixed; bottom: 1.6rem; left: 50%; transform: translateX(-50%);
@@ -763,7 +763,7 @@ input[type="number"]:focus, input[type="text"]:focus {
   .tira-celda { padding-inline: 0 1rem; }
 }
 
-/* Velo mientras llegan los datos de la nube */
+/* Overlay while cloud data loads */
 #cargando {
   position: fixed; inset: 0; z-index: 999;
   display: grid; place-items: center;
@@ -778,7 +778,7 @@ input[type="number"]:focus, input[type="text"]:focus {
 .cargando-detalle { font-size: .78rem; color: var(--tinta-suave); font-family: var(--mono); font-weight: 500; }
 .cargando-caja .btn { margin-top: .6rem; }
 
-/* Pantalla de acceso */
+/* Login screen */
 .acceso {
   display: grid; gap: .85rem; width: min(21rem, calc(100vw - 3rem));
   text-align: center;

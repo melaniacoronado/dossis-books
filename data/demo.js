@@ -1,8 +1,7 @@
-// Ventas FICTICIAS para el modo demo (?demo en la URL).
+// FICTIONAL sales for demo mode (?demo in the URL).
 //
-// Nada de esto salió del punto de venta: los tickets se inventan aquí con una
-// semilla fija, así que la demo siempre muestra lo mismo. Las fechas se
-// calculan hacia atrás desde hoy para que no envejezca.
+// None of this came from the point of sale: tickets are made up here from a
+// fixed seed. Dates count back from today so the demo doesn't grow stale.
 window.crearDemo = function crearDemo(hoy = new Date()) {
   let semilla = 20260801;
   const azar = () => {            // mulberry32
@@ -11,14 +10,14 @@ window.crearDemo = function crearDemo(hoy = new Date()) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const elegir = (pares) => {     // [[valor, peso], ...]
+  const elegir = (pares) => {     // [[value, weight], ...]
     let r = azar() * pares.reduce((s, [, p]) => s + p, 0);
     for (const [v, p] of pares) { r -= p; if (r < 0) return v; }
     return pares[pares.length - 1][0];
   };
 
   const { bebidas, alimentos } = window.MENU;
-  // nombre, categoría, temperatura (null = no se elige), lleva leche, peso
+  // name, category, temperature (null = not a choice), has milk, weight
   const carta = [
     ['Latte', 'The Classics', 'ambas', true, 16],
     ['Cappuccino', 'The Classics', 'Caliente', true, 11],
@@ -43,7 +42,7 @@ window.crearDemo = function crearDemo(hoy = new Date()) {
     ['Leche de avena', 16], ['Leche de almendra', 12]];
   const HORAS = [[8, 12], [9, 15], [10, 13], [11, 9], [12, 7], [13, 6],
     [14, 6], [15, 8], [16, 11], [17, 10], [18, 7], [19, 4]];
-  // De domingo a sábado. El domingo está cerrado.
+  // Sunday to Saturday. Closed on Sundays.
   const TICKETS = [0, 38, 42, 45, 47, 58, 64];
 
   const dias = {};
